@@ -1,73 +1,53 @@
-# EleCircuits — Blueprint Circuit Lab
+# EleCircuits
 
-[English](#english) · [Bahasa Indonesia](#bahasa-indonesia)
-
----
+[English](#english) | [Bahasa Indonesia](#bahasa-indonesia)
 
 ## English
 
-An interactive web-based schematic editor and circuit simulator for **electronic circuits** and **digital logic**, built for Electrical Engineering students and learners.
+EleCircuits is a web schematic editor and circuit simulator for electronic circuits and digital logic. I built it for Electrical Engineering students who want to test circuits directly in the browser without installing heavy desktop tools.
 
-**Live App:** https://elecircuits.web.app
+Live app: https://elecircuits.web.app
 
-### Main Routes & User Flow
+### Pages and flow
 
-- **`/` (Landing Page):** Obsidian-themed landing page featuring a **2-Mode Interactive Test Bench** (*Electronic Circuit* `5–24 V` with `0.5×–2×` speed control and *Logic Circuit* Half Adder), a feature overview for both simulation modes, and a **Sign In / Sign Up** modal supporting Google and Email/Password authentication.
-- **`/simulator` (Simulator Workspace):** A lazily loaded full-viewport blueprint canvas (`100dvh`, `#0d0f12` background) protected by an auth gate (`#auth-gate`), complete with a `20 px / 100 px` grid, component palette, property inspector, and built-in analysis instruments.
+- `/` is the landing page. It has an interactive test bench with two modes (an electronic circuit running at 5 to 24 V with 0.5x to 2x playback speed, and a digital logic Half Adder), a summary of both modes, and a sign in modal for Google or Email and Password accounts.
+- `/simulator` loads the full screen blueprint workspace (`#0d0f12`) behind an auth gate (`#auth-gate`). It includes a 20 px and 100 px grid, a component palette, a property inspector, and built in analysis panels.
 
-### Key Features
+### What you can simulate
 
-1. **Electronic Circuit Mode (Real-Time MNA & Transient Solver)**
-   - **Sources & Passives:** DC Voltage Source, AC Source, Current Source, Ground, Resistor, Capacitor, Inductor, Potentiometer.
-   - **Semiconductors & ICs:** Diode, LED, Zener Diode, NPN Transistor, MOSFET (NMOS), Op-Amp, 7805 Voltage Regulator, Bridge Rectifier, 555 Timer.
-   - **Electromechanical, Sensors & Indicators:** DC Motor (animated rotor), Transformer, Relay, Switch, Push-Button, Fuse, Lamp, Buzzer, LDR, NTC Thermistor.
-   - **Instruments & Annotations:** Voltmeter, Ammeter, Net Label, and Text Notes.
-2. **Logic Circuit Mode**
-   - **Inputs & Clock:** Switch, Clock, Constant `0` (Low) and `1` (High).
-   - **Logic Gates:** 8 basic gates (`AND`, `OR`, `NOT`, `NAND`, `NOR`, `XOR`, `XNOR`, `Buffer`) plus 3-input `AND3` and `OR3`.
-   - **Combinational & Sequential:** 2:1 & 4:1 MUX, Half/Full Adder, 3-to-8 & BCD Decoder, 4-Bit Comparator, 4-Bit ALU, SR/D/JK Flip-Flops, 4-Bit Counter, and 4-Bit Shift Register.
-   - **Outputs & Annotations:** Hex 7-Segment Display, LED Bar Graph, Net Label, and Text Notes.
-3. **Analysis & Productivity Tools**
-   - Proportional current-flow animation along active wires.
-   - Oscilloscope & Logic Analyzer, AC Bode Plot, DC Sweep, ΔV Probe, and Thevenin/Norton equivalent calculation.
-   - Automatic Truth Table generator and Karnaugh Map (K-Map) view.
-   - Custom IC (Subcircuit) support, PNG/SVG schematic export, shareable circuit URLs (`?share=...`), and Cloud Firestore persistence protected per user by `firestore.rules`.
+In Electronic Circuit mode, the modified nodal analysis solver runs live and transient simulations with DC, AC, and current sources, ground, resistors, capacitors, inductors, and potentiometers. It also includes diodes, LEDs, Zener diodes, NPN transistors, NMOS MOSFETs, op amps, a 7805 voltage regulator, a bridge rectifier, and a 555 timer. For electromechanical and sensor circuits, you get a DC motor with a spinning rotor, a transformer, a relay, switches, push buttons, fuses, lamps, buzzers, LDRs, NTC thermistors, voltmeters, ammeters, net labels, and text notes.
 
-### Tech Stack
+In Logic Circuit mode, you can place switches, clocks, and constant `0` or `1` inputs, then wire them through 8 standard gates (`AND`, `OR`, `NOT`, `NAND`, `NOR`, `XOR`, `XNOR`, `Buffer`) as well as `AND3` and `OR3`. Larger blocks cover 2:1 and 4:1 multiplexers, Half and Full Adders, 3 to 8 and BCD decoders, 4 bit comparators, a 4 bit ALU, SR, D, and JK flip flops, a 4 bit counter, a 4 bit shift register, a hex 7 segment display, and an LED bar graph.
 
-- **Frontend:** React 19, TypeScript, Vite 8, React Router 7
-- **Backend & Auth:** Firebase SDK 13 (Authentication & Cloud Firestore)
-- **Testing:** Vitest
+### Analysis and workspace tools
 
-### Project Structure
+- Animated current flow along active wires proportional to current magnitude.
+- Oscilloscope, Logic Analyzer, AC Bode Plot, DC Sweep, differential voltage probe, and Thevenin or Norton equivalents.
+- Automatic truth table generator and Karnaugh map viewer.
+- Custom IC subcircuits, PNG and SVG export, shareable circuit links (`?share=...`), and cloud saving in Cloud Firestore protected per account by `firestore.rules`.
+
+### Tech stack and structure
+
+Built with React 19, TypeScript, Vite 8, React Router 7, Firebase 13 (Authentication and Cloud Firestore), and Vitest.
 
 ```text
 ├── index.html
-├── firebase.json & firestore.rules   # Firebase Hosting config & per-user security rules
-├── DESIGN.md                         # Blueprint UI & schematic design tokens
-├── PLAN.md                           # Product & learning-content roadmap
+├── firebase.json & firestore.rules
+├── DESIGN.md
+├── PLAN.md
 └── src/
-    ├── pages/                        # LandingPage (/) and SimulatorPage (/simulator)
-    ├── components/
-    │   ├── landing/                  # Navbar and HeroBench (Interactive Test Bench)
-    │   ├── simulator/                # BlueprintCanvas, Palette, Inspector, Oscilloscope, Modals
-    │   ├── auth/                     # AuthForm, AuthModal, AuthGate
-    │   └── symbols/                  # Electronic & logic component SVG symbols
-    ├── engine/                       # electronicSolver (MNA), logicSolver, subcircuit, symbols
-    │   └── __tests__/                # Vitest solver tests
-    ├── lib/                          # Firebase init, authService, exportSchematic, shareCircuit
-    ├── context/                      # AuthContext & ThemeContext
-    ├── styles/                       # blueprint.css, landing.css, simulator.css
-    └── types/                        # Circuit and component TypeScript definitions
+    ├── pages/          # LandingPage (/) and SimulatorPage (/simulator)
+    ├── components/     # landing, simulator, auth, and symbols components
+    ├── engine/         # electronicSolver, logicSolver, subcircuit, symbols, and __tests__
+    ├── lib/            # firebase, authService, exportSchematic, shareCircuit
+    ├── context/        # AuthContext and ThemeContext
+    ├── styles/         # blueprint.css, landing.css, simulator.css
+    └── types/          # circuit.ts
 ```
 
-### Local Development, Testing & Deployment
+### Local setup and deployment
 
-```sh
-npm ci
-```
-
-*(Optional)* Create `.env.local` if pointing to your own Firebase project (`src/lib/firebase.ts`):
+Install dependencies with `npm ci`. If you want to connect your own Firebase project instead of the default config in `src/lib/firebase.ts`, add `.env.local`:
 
 ```dotenv
 VITE_FIREBASE_API_KEY=
@@ -78,50 +58,54 @@ VITE_FIREBASE_MESSAGING_SENDER_ID=
 VITE_FIREBASE_APP_ID=
 ```
 
+Useful commands:
+
 ```sh
-npm run dev         # Start Vite dev server
-npm run typecheck   # Run TypeScript type check
-npm test            # Run Vitest unit tests
-npm run build       # Build production bundle (dist/)
-npm run preview     # Preview production build locally
+npm run dev
+npm run typecheck
+npm test
+npm run build
+npm run preview
 firebase deploy --only hosting --project techtools-electro-lab --non-interactive
 ```
+
+Related docs: [DESIGN.md](DESIGN.md) and [PLAN.md](PLAN.md).
 
 ---
 
 ## Bahasa Indonesia
 
-Laboratorium skematik dan simulator rangkaian elektronika serta logika digital interaktif berbasis web untuk mahasiswa Teknik Elektro dan pelajar.
+EleCircuits adalah editor skematik dan simulator rangkaian elektronika serta logika digital berbasis web. Aplikasi ini dibuat untuk mahasiswa Teknik Elektro dan pelajar yang ingin menguji rangkaian langsung di browser tanpa memasang software desktop yang berat.
 
-**Live App:** https://elecircuits.web.app
+Alamat aplikasi: https://elecircuits.web.app
 
-### Halaman & Alur Utama
+### Halaman utama
 
-- **`/` (Landing Page):** Halaman pengenalan bernuansa obsidian dengan **Meja Uji Interaktif 2 Mode** (*Electronic Circuit* `5–24 V` dengan pengatur laju `0.5×–2×` dan *Logic Circuit* Half Adder), ringkasan kemampuan simulator, serta modal **Masuk / Daftar Akun** menggunakan Google atau Email/Password.
-- **`/simulator` (Workspace Simulator):** Papan blueprint layar penuh (`100dvh`, latar `#0d0f12`) yang dimuat secara lazy dan dilindungi gerbang login (`#auth-gate`), lengkap dengan grid `20 px / 100 px`, panel komponen, inspektor properti, dan instrumen analisis.
+- `/` berisi halaman pengenalan dengan meja uji interaktif dua mode (rangkaian elektronik 5 sampai 24 V dengan kecepatan simulasi 0.5x sampai 2x, serta rangkaian logika Half Adder), ringkasan fitur, dan modal masuk atau daftar akun memakai Google maupun Email dan Password.
+- `/simulator` memuat kanvas blueprint layar penuh (`#0d0f12`) di balik gerbang login (`#auth-gate`), lengkap dengan grid 20 px dan 100 px, daftar komponen, panel properti, dan instrumen analisis.
 
-### Fitur Utama
+### Komponen yang tersedia
 
-1. **Mode Electronic Circuit (MNA Real-Time & Transien)**
-   - **Sumber & Dasar:** Sumber DC, Sumber AC, Sumber Arus, Ground, Resistor, Kapasitor, Induktor, Potensiometer.
-   - **Semikonduktor & IC:** Dioda, LED, Dioda Zener, Transistor NPN, MOSFET (NMOS), Op-Amp, Regulator 7805, Bridge Rectifier, Timer 555.
-   - **Elektromekanik, Sensor & Indikator:** Motor DC (dengan animasi rotor), Transformator, Relay, Sakelar (`Switch`), Tombol Tekan (`Push-Button`), Sekering (`Fuse`), Lampu, Buzzer, LDR, Thermistor NTC.
-   - **Alat Ukur & Anotasi:** Voltmeter, Amperemeter, Net Label, dan Catatan Blok.
-2. **Mode Logic Circuit**
-   - **Input & Clock:** Switch, Clock, Konstanta `0` (Low) dan `1` (High).
-   - **Gerbang Logika:** 8 gerbang dasar (`AND`, `OR`, `NOT`, `NAND`, `NOR`, `XOR`, `XNOR`, `Buffer`) serta gerbang 3-input (`AND3`, `OR3`).
-   - **Kombinasional & Sekuensial:** MUX 2:1 & 4:1, Half/Full Adder, Decoder 3-to-8 & BCD, Komparator 4-Bit, ALU 4-Bit, SR/D/JK Flip-Flop, Counter 4-Bit, dan Shift Register 4-Bit.
-   - **Output & Anotasi:** 7-Segmen Hex, LED Bar Graph, Net Label, dan Catatan Blok.
-3. **Instrumen Analisis & Produktivitas**
-   - Animasi aliran arus proporsional pada jalur rangkaian.
-   - Osiloskop & Logic Analyzer, Bode Plot AC, DC Sweep, serta Probe ΔV dan perhitungan ekivalen Thevenin/Norton.
-   - Generator Tabel Kebenaran otomatis dan Peta Karnaugh.
-   - Dukungan Custom IC (Subcircuit), ekspor skematik ke PNG/SVG, tautan berbagi instan (`?share=...`), dan penyimpanan proyek ke Cloud Firestore (terproteksi `firestore.rules` per pengguna).
+Pada mode Electronic Circuit, solver MNA berjalan secara langsung dan transien untuk sumber DC, AC, sumber arus, ground, resistor, kapasitor, induktor, dan potensiometer. Tersedia juga dioda, LED, dioda Zener, transistor NPN, MOSFET NMOS, op amp, regulator 7805, bridge rectifier, dan timer 555. Untuk rangkaian elektromekanik dan sensor, ada motor DC dengan animasi rotor, transformator, relay, sakelar, tombol tekan, sekering, lampu, buzzer, LDR, thermistor NTC, voltmeter, amperemeter, net label, serta catatan.
 
-### Teknologi & Struktur Proyek
+Pada mode Logic Circuit, Anda bisa memakai switch, clock, konstanta `0` atau `1`, lalu menghubungkannya ke 8 gerbang dasar (`AND`, `OR`, `NOT`, `NAND`, `NOR`, `XOR`, `XNOR`, `Buffer`) serta gerbang 3 input (`AND3`, `OR3`). Blok lanjutan mencakup multiplexer 2:1 dan 4:1, Half dan Full Adder, decoder 3 ke 8 dan BCD, komparator 4 bit, ALU 4 bit, flip flop SR, D, dan JK, counter 4 bit, shift register 4 bit, 7 segmen hex, dan LED bar graph.
 
-- **Frontend:** React 19, TypeScript, Vite 8, React Router 7
-- **Backend & Auth:** Firebase SDK 13 (Firebase Authentication & Cloud Firestore)
-- **Pengujian:** Vitest
+### Alat analisis dan penyimpanan
 
-Lihat struktur direktori dan langkah instalasi/deploy pada bagian [English](#english) di atas, serta dokumentasi terkait di [DESIGN.md](DESIGN.md) dan [PLAN.md](PLAN.md).
+- Animasi aliran arus di kabel yang kecepatannya mengikuti besar arus.
+- Osiloskop, Logic Analyzer, Bode Plot AC, DC Sweep, probe beda tegangan, serta perhitungan ekivalen Thevenin dan Norton.
+- Generator tabel kebenaran otomatis dan Peta Karnaugh.
+- Dukungan Custom IC (subcircuit), ekspor PNG dan SVG, tautan berbagi rangkaian (`?share=...`), dan penyimpanan proyek di Cloud Firestore yang dijaga per akun oleh `firestore.rules`.
+
+### Menjalankan secara lokal
+
+Instal dependensi dengan `npm ci`. Jika ingin memakai proyek Firebase sendiri selain bawaan `src/lib/firebase.ts`, buat `.env.local` berisi variabel `VITE_FIREBASE_*` seperti pada bagian English di atas, lalu jalankan:
+
+```sh
+npm run dev
+npm run typecheck
+npm test
+npm run build
+```
+
+Dokumentasi desain dan rencana materi belajar ada di [DESIGN.md](DESIGN.md) dan [PLAN.md](PLAN.md).
