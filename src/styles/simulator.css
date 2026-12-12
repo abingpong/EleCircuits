@@ -1,0 +1,1310 @@
+/* Papan Blueprint Simulator — Full-Viewport CAD Workbench */
+body.sim-page {
+  height: 100dvh;
+  overflow: hidden;
+  background: var(--bg-canvas);
+}
+
+.sim-shell {
+  height: 100dvh;
+  overflow: hidden;
+  display: grid;
+  grid-template-rows: 54px minmax(0, 1fr) 34px;
+  background: var(--bg-canvas);
+}
+
+/* Top Bar */
+.sim-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+  padding-inline: 0.65rem;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border);
+  overflow: visible;
+  z-index: 20;
+}
+
+.sim-topbar .btn-sm {
+  padding: 0.25rem 0.55rem;
+  font-size: 0.76rem;
+}
+
+@media (max-width: 82rem) {
+  .sim-topbar {
+    overflow-x: auto;
+    overflow-y: visible;
+  }
+}
+
+.topbar-group {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-shrink: 0;
+}
+
+.topbar-divider {
+  width: 1px;
+  height: 22px;
+  background: var(--border);
+  margin-inline: 0;
+}
+
+.mode-switch {
+  display: inline-flex;
+  padding: 3px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-inset);
+}
+
+.mode-switch button {
+  min-height: 30px;
+  padding: 0.25rem 0.7rem;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mode-switch button[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.zoom-group {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-inset);
+}
+
+.zoom-group button {
+  min-height: 30px;
+  min-width: 26px;
+  padding: 0 0.35rem;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-code);
+  font-size: 0.76rem;
+  cursor: pointer;
+}
+
+.zoom-group button:hover {
+  background: var(--bg-hover);
+}
+
+.speed-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 32px;
+  padding: 0 0.55rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-inset);
+}
+
+.speed-control label {
+  font-size: 0.72rem;
+  font-family: var(--font-code);
+  color: var(--muted);
+}
+
+.speed-control input[type="range"] {
+  width: 54px;
+  accent-color: var(--sig-current);
+  cursor: pointer;
+}
+
+.speed-badge {
+  border: 0;
+  background: transparent;
+  color: var(--sig-current);
+  font-family: var(--font-code);
+  font-size: 0.75rem;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 0.1rem 0.25rem;
+}
+
+.history-group {
+  display: inline-flex;
+  gap: 0.25rem;
+}
+
+.export-menu-wrap {
+  position: relative;
+}
+
+.export-dropdown {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 40;
+  min-width: 145px;
+  padding: 0.3rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-panel);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+  display: grid;
+  gap: 0.2rem;
+}
+
+.export-dropdown button {
+  width: 100%;
+  padding: 0.42rem 0.65rem;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.export-dropdown button:hover {
+  background: var(--bg-hover);
+}
+
+/* Main 3-Column Workbench */
+.sim-workbench {
+  position: relative;
+  display: grid;
+  grid-template-columns: 236px minmax(0, 1fr) 292px;
+  min-height: 0;
+}
+
+.palette-panel,
+.inspector-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--bg-panel);
+  overflow-y: auto;
+}
+
+.palette-panel {
+  border-right: 1px solid var(--border);
+}
+
+.inspector-panel {
+  border-left: 1px solid var(--border);
+}
+
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.75rem 0.9rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.panel-head h2 {
+  font-size: 0.88rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  font-family: var(--font-code);
+}
+
+.panel-body {
+  padding: 0.85rem;
+  display: grid;
+  gap: 1rem;
+  align-content: start;
+}
+
+.palette-hint {
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.palette-group {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.palette-group h3 {
+  font-size: 0.75rem;
+  font-family: var(--font-code);
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.palette-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.4rem;
+}
+
+.palette-item {
+  display: grid;
+  justify-items: center;
+  gap: 0.3rem;
+  min-height: 66px;
+  padding: 0.45rem 0.3rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-inset);
+  color: var(--text);
+  font-size: 0.74rem;
+  font-weight: 600;
+  text-align: center;
+  cursor: pointer;
+}
+
+.palette-item:hover {
+  border-color: var(--accent);
+  background: var(--bg-hover);
+}
+
+.palette-item svg {
+  width: 54px;
+  height: 30px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Blueprint SVG Stage */
+.canvas-stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--bg-canvas);
+  overflow: hidden;
+  user-select: none;
+}
+
+.canvas-viewport {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+#blueprint-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+}
+
+/* Oscilloscope Dock */
+.scope-dock {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--border-strong);
+  background: var(--bg-panel);
+  z-index: 6;
+}
+
+.scope-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 0.9rem;
+  padding: 0.45rem 0.85rem;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.78rem;
+}
+
+.scope-title-group,
+.scope-actions,
+.scope-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.scope-target {
+  padding: 0.12rem 0.5rem;
+  border-radius: 9999px;
+  border: 1px solid var(--border);
+  background: var(--bg-inset);
+  color: var(--muted);
+  font-size: 0.72rem;
+}
+
+.scope-ch1 { color: var(--sig-voltage); font-weight: 600; font-size: 0.74rem; }
+.scope-ch2 { color: var(--sig-current); font-weight: 600; font-size: 0.74rem; }
+.scope-stats { color: var(--muted); font-size: 0.74rem; }
+
+.scope-canvas-wrap {
+  height: 152px;
+  width: 100%;
+  background: var(--bg-inset);
+}
+
+.scope-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Truth Table Modal */
+.truth-modal {
+  max-width: 44rem;
+}
+
+.truth-table-wrap {
+  max-height: 22rem;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-inset);
+}
+
+.truth-table {
+  width: 100%;
+  border-collapse: collapse;
+  font: 600 0.8rem / 1.4 var(--font-code);
+  text-align: center;
+}
+
+.truth-table th,
+.truth-table td {
+  padding: 0.45rem 0.65rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.truth-table th {
+  position: sticky;
+  top: 0;
+  background: var(--bg-panel);
+  color: var(--muted);
+  font-size: 0.74rem;
+}
+
+.truth-table th.is-output-col {
+  color: var(--sig-high);
+  border-left: 1px solid var(--border-strong);
+}
+
+.truth-table tbody tr {
+  cursor: pointer;
+}
+
+.truth-table tbody tr:hover {
+  background: var(--bg-hover);
+}
+
+.truth-row-active {
+  background: rgba(52, 211, 153, 0.12);
+}
+
+/* Node Voltage Badges, Marquee Box, Scope Tabs, K-Map & New Symbol Styles */
+.node-v-badge {
+  fill: var(--bg-panel);
+  stroke: var(--sig-voltage);
+  stroke-width: 1.2;
+}
+
+.node-v-text {
+  fill: var(--sig-voltage);
+  font: 700 9.5px var(--font-code);
+  pointer-events: none;
+}
+
+.marquee-box {
+  fill: rgba(56, 189, 248, 0.08);
+  stroke: var(--sig-current);
+  stroke-width: 1.4;
+  stroke-dasharray: 5 3;
+  pointer-events: none;
+}
+
+.bp-momentary-hit {
+  fill: transparent;
+  stroke: none;
+  cursor: pointer;
+}
+
+.bp-sym .buzzer-wave {
+  stroke: var(--sig-voltage);
+  stroke-width: 1.8;
+}
+
+.bp-sym .relay-housing {
+  fill: var(--bg-inset);
+  stroke: var(--border-strong);
+  stroke-width: 1.5;
+}
+
+.bp-sym .relay-coil-sep {
+  stroke: var(--muted);
+  stroke-width: 1.3;
+  stroke-dasharray: 3 3;
+}
+
+.scope-tabs {
+  display: inline-flex;
+  gap: 0.25rem;
+}
+
+.scope-tab {
+  min-height: 26px;
+  padding: 0.15rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 9999px;
+  background: var(--bg-inset);
+  color: var(--muted);
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.scope-tab[aria-selected="true"] {
+  background: var(--accent);
+  color: var(--on-accent);
+  border-color: var(--accent);
+}
+
+.sop-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.sop-card {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.42rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-inset);
+  cursor: pointer;
+  font-size: 0.82rem;
+}
+
+.sop-card.is-active {
+  border-color: var(--sig-high);
+  background: rgba(52, 211, 153, 0.1);
+}
+
+.sop-lbl {
+  font-weight: 700;
+  color: var(--sig-high);
+}
+
+.sop-eq {
+  color: var(--text);
+}
+
+.kmap-wrap {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.kmap-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: center;
+  font-size: 0.85rem;
+  background: var(--bg-inset);
+  border: 1px solid var(--border);
+}
+
+.kmap-table th,
+.kmap-table td {
+  padding: 0.5rem;
+  border: 1px solid var(--border);
+}
+
+.kmap-table th {
+  background: var(--bg-panel);
+  color: var(--muted);
+  font-size: 0.76rem;
+}
+
+.kmap-table td {
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.kmap-table td:hover {
+  background: var(--bg-hover);
+}
+
+.kmap-cell-1 {
+  color: var(--sig-high);
+  background: rgba(52, 211, 153, 0.08);
+}
+
+.kmap-cell-active {
+  outline: 2px solid var(--sig-voltage);
+  outline-offset: -2px;
+}
+
+.canvas-floating-tools {
+  position: absolute;
+  top: 0.7rem;
+  left: 0.85rem;
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.canvas-probe-pill {
+  min-height: 30px;
+  padding: 0.25rem 0.7rem;
+  border-radius: 9999px;
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+  color: var(--text);
+  font: 600 0.74rem var(--font-code);
+  cursor: pointer;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+}
+
+.canvas-probe-pill:hover {
+  border-color: var(--sig-voltage);
+}
+
+.canvas-probe-pill.is-active {
+  background: rgba(245, 158, 11, 0.16);
+  border-color: var(--sig-voltage);
+  color: var(--sig-voltage);
+}
+
+.canvas-probe-clear {
+  width: 26px;
+  height: 26px;
+  border-radius: 9999px;
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+  color: var(--muted);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.canvas-probe-clear:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+#blueprint-svg.is-probing {
+  cursor: crosshair;
+}
+
+.probe-line {
+  stroke: var(--sig-voltage);
+  stroke-width: 1.8;
+  stroke-dasharray: 5 4;
+}
+
+.probe-ring {
+  fill: none;
+  stroke-width: 2.2;
+}
+
+.probe-ring-a {
+  stroke: var(--sig-voltage);
+}
+
+.probe-ring-b {
+  stroke: var(--sig-current);
+}
+
+.probe-pin-tag {
+  fill: var(--sig-voltage);
+  font: 700 10px var(--font-code);
+}
+
+.probe-badge-bg {
+  fill: var(--bg-panel);
+  stroke: var(--sig-voltage);
+  stroke-width: 1.4;
+}
+
+.probe-badge-text {
+  fill: var(--text);
+  font: 700 10px var(--font-code);
+}
+
+.bp-comp.is-overpower .bp-comp-box {
+  stroke: var(--sig-error);
+  stroke-width: 1.8;
+  fill: rgba(248, 113, 113, 0.1);
+}
+
+.bp-comp.is-overpower .bp-sym {
+  stroke: var(--sig-error);
+}
+
+.thermal-badge {
+  fill: rgba(248, 113, 113, 0.18);
+  stroke: var(--sig-error);
+  stroke-width: 1;
+}
+
+.thermal-badge-text {
+  fill: var(--sig-error);
+  font: 700 8.5px var(--font-code);
+}
+
+.bp-sym .net-flag {
+  fill: var(--bg-panel);
+  stroke: var(--accent);
+  stroke-width: 1.6;
+}
+
+.bp-sym .net-flag.is-high {
+  stroke: var(--sig-high);
+  fill: rgba(52, 211, 153, 0.12);
+}
+
+.bp-sym .net-flag-text {
+  fill: var(--text);
+  stroke: none;
+  font: 700 9.5px var(--font-code);
+}
+
+.bp-sym .note-box-frame {
+  fill: rgba(56, 189, 248, 0.03);
+  stroke-width: 1.5;
+  stroke-dasharray: 6 4;
+}
+
+.bp-sym .note-box-header {
+  fill: var(--bg-panel);
+  stroke-width: 1.5;
+}
+
+.bp-sym .note-box-title {
+  stroke: none;
+  font: 700 10.5px var(--font-body);
+}
+
+.bp-sym .note-label-bg {
+  fill: var(--bg-panel);
+  stroke-width: 1.5;
+}
+
+.bp-sym .note-text {
+  fill: var(--text);
+  stroke: none;
+  font: 600 10.5px var(--font-body);
+}
+
+.bp-sym .subcircuit-body {
+  fill: var(--bg-panel);
+  stroke: var(--border-strong);
+  stroke-width: 1.8;
+}
+
+.bp-sym .subcircuit-notch {
+  fill: var(--bg-canvas);
+  stroke: var(--border-strong);
+  stroke-width: 1.3;
+}
+
+.bp-sym .ldr-glow {
+  fill: var(--sig-voltage);
+  stroke: none;
+}
+
+.bp-sym .led-bar-seg {
+  fill: rgba(161, 161, 170, 0.16);
+  stroke: var(--border-strong);
+  stroke-width: 1;
+}
+
+.bp-sym .led-bar-seg.is-on {
+  fill: var(--sig-high);
+  stroke: var(--sig-high);
+}
+
+.wire-color-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.wire-swatch {
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  border: 2px solid var(--border);
+  cursor: pointer;
+}
+
+.wire-swatch.is-active {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.overrating-banner {
+  padding: 0.55rem 0.65rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  background: rgba(248, 113, 113, 0.12);
+  color: var(--sig-error);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.thevenin-card,
+.power-balance-card {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-inset);
+}
+
+.thevenin-card h4,
+.power-balance-card h4 {
+  margin: 0;
+  font-size: 0.76rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+  font-family: var(--font-code);
+}
+
+.power-balance-row {
+  display: flex;
+  justify-content: space-between;
+  font: 600 0.8rem var(--font-code);
+}
+
+.scope-sweep-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.35rem 0.85rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-inset);
+  font-size: 0.75rem;
+}
+
+.scope-sweep-controls select,
+.scope-sweep-controls input {
+  min-height: 26px;
+  padding: 0.15rem 0.4rem;
+  font-size: 0.75rem;
+}
+
+.custom-ic-item {
+  position: relative;
+}
+
+.custom-ic-del {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+  color: var(--muted);
+  font-size: 0.72rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.custom-ic-del:hover {
+  color: var(--sig-error);
+  border-color: var(--sig-error);
+}
+
+#blueprint-svg.is-panning {
+  cursor: grabbing;
+}
+
+#blueprint-svg.is-wiring {
+  cursor: crosshair;
+}
+
+.grid-minor-line {
+  stroke: var(--grid-minor);
+  stroke-width: 1;
+}
+
+.grid-major-line {
+  stroke: var(--grid-major);
+  stroke-width: 1.25;
+}
+
+/* Wires on canvas */
+.wire-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 16;
+  cursor: pointer;
+}
+
+.wire-base {
+  fill: none;
+  stroke: var(--wire-idle);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+.wire-flow {
+  fill: none;
+  stroke: var(--sig-current);
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 4 20;
+  pointer-events: none;
+}
+
+.wire-group[data-selected="true"] .wire-base {
+  stroke: var(--accent);
+  stroke-width: 4.5;
+}
+
+.wire-group.is-electron .wire-flow {
+  stroke: var(--sig-electron);
+}
+
+.wire-group[data-logic="1"] .wire-base {
+  stroke: var(--sig-high);
+  stroke-width: 3;
+}
+
+.wire-group[data-logic="1"] .wire-flow {
+  stroke: var(--sig-high);
+  stroke-dasharray: 5 11;
+}
+
+.wire-group[data-logic="0"] .wire-base {
+  stroke: var(--sig-low);
+}
+
+.wire-preview {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2.5;
+  stroke-dasharray: 6 5;
+  pointer-events: none;
+}
+
+/* Components on canvas */
+.bp-comp {
+  cursor: grab;
+}
+
+.bp-comp:active {
+  cursor: grabbing;
+}
+
+.bp-comp-box {
+  fill: transparent;
+  stroke: transparent;
+  stroke-width: 1.5;
+  stroke-dasharray: 4 3;
+}
+
+.bp-comp.is-selected .bp-comp-box {
+  stroke: var(--accent);
+  fill: rgba(56, 189, 248, 0.05);
+}
+
+.bp-comp.is-overcurrent .bp-comp-box {
+  stroke: var(--sig-error);
+  fill: var(--sig-error-surface);
+}
+
+.bp-sym {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.bp-sym .sym-fill {
+  fill: var(--text);
+  stroke: none;
+}
+
+.bp-sym .sym-plus {
+  fill: var(--sig-voltage);
+  stroke: none;
+  font: 700 13px var(--font-code);
+}
+
+.bp-sym .sym-minus {
+  fill: var(--muted);
+  stroke: none;
+  font: 700 13px var(--font-code);
+}
+
+.bp-sym .cap-meter {
+  fill: var(--sig-voltage);
+  stroke: none;
+}
+
+.bp-sym .bulb-glow {
+  fill: var(--sig-voltage);
+  stroke: none;
+  opacity: 0;
+}
+
+.bp-sym .led-emit {
+  stroke: var(--sig-voltage);
+  opacity: 0.25;
+}
+
+.bp-sym .led-body {
+  fill: transparent;
+}
+
+.bp-sym .logic-fill {
+  fill: var(--bg-panel);
+}
+
+.bp-sym .meter-letter {
+  stroke: none;
+  font: 700 13px var(--font-code);
+}
+
+.bp-sym .meter-v {
+  fill: var(--sig-voltage);
+}
+
+.bp-sym .meter-a {
+  fill: var(--sig-current);
+}
+
+.bp-sym .fuse-blown {
+  stroke: var(--sig-error);
+}
+
+.bp-sym .mux-pin-label {
+  fill: var(--muted);
+  stroke: none;
+  font: 600 9px var(--font-code);
+}
+
+.bp-sym .hex-housing {
+  fill: var(--bg-inset);
+  stroke: var(--border-strong);
+  stroke-width: 1.8;
+}
+
+.bp-sym .hex-seg {
+  stroke: rgba(255, 255, 255, 0.12);
+  stroke-width: 3.4;
+  stroke-linecap: round;
+}
+
+:root[data-theme="light"] .bp-sym .hex-seg {
+  stroke: rgba(13, 15, 18, 0.12);
+}
+
+.bp-sym .hex-seg.seg-on {
+  stroke: var(--sig-high);
+}
+
+.bp-sym .logic-state-text {
+  fill: var(--text);
+  stroke: none;
+  font: 700 15px var(--font-code);
+}
+
+.bp-comp[data-logic="1"] .logic-state-text {
+  fill: var(--sig-high);
+}
+
+.bp-comp[data-logic="1"] .logic-lamp-glow {
+  fill: var(--sig-high);
+  opacity: 0.35;
+}
+
+.bp-comp[data-logic="1"] .logic-lamp-core {
+  fill: var(--sig-high);
+  stroke: var(--sig-high);
+}
+
+.bp-switch-hit {
+  fill: transparent;
+  stroke: none;
+  cursor: pointer;
+}
+
+.bp-label {
+  fill: var(--text);
+  font: 600 11px var(--font-code);
+  pointer-events: none;
+}
+
+.bp-value {
+  fill: var(--muted);
+  font: 500 10.5px var(--font-code);
+  pointer-events: none;
+}
+
+.bp-readout {
+  fill: var(--sig-current);
+  font: 600 10.5px var(--font-code);
+  pointer-events: none;
+}
+
+.bp-readout.is-voltage {
+  fill: var(--sig-voltage);
+}
+
+.bp-pin-hit {
+  fill: transparent;
+  cursor: crosshair;
+}
+
+.bp-pin-dot {
+  fill: var(--bg-canvas);
+  stroke: var(--accent);
+  stroke-width: 2;
+  pointer-events: none;
+}
+
+.bp-pin-hit:hover + .bp-pin-dot,
+.bp-pin.is-active .bp-pin-dot {
+  fill: var(--accent);
+  r: 6;
+}
+
+.bp-pin.is-high .bp-pin-dot {
+  fill: var(--sig-high);
+  stroke: var(--sig-high);
+}
+
+/* Floating canvas overlays */
+.canvas-warning {
+  position: absolute;
+  top: 0.75rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  max-width: min(32rem, calc(100% - 2rem));
+  padding: 0.5rem 0.9rem;
+  border: 1px solid var(--sig-error);
+  border-radius: var(--radius-sm);
+  background: var(--bg-panel);
+  color: var(--sig-error);
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+.canvas-empty {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  padding: 1rem 1.25rem;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg-panel);
+  color: var(--muted);
+  text-align: center;
+  pointer-events: none;
+}
+
+.canvas-shortcuts {
+  position: absolute;
+  right: 0.75rem;
+  bottom: 0.75rem;
+  padding: 0.35rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-panel);
+  color: var(--muted);
+  font: 500 0.72rem / 1.4 var(--font-code);
+  pointer-events: none;
+}
+
+/* Inspector */
+.readout-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.readout-card {
+  padding: 0.55rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-inset);
+}
+
+.readout-card dt {
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.readout-card dd {
+  margin: 0.15rem 0 0;
+  font: 700 0.95rem / 1.2 var(--font-code);
+  font-variant-numeric: tabular-nums;
+}
+
+.dd-voltage { color: var(--sig-voltage); }
+.dd-current { color: var(--sig-current); }
+.dd-high { color: var(--sig-high); }
+
+.unit-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 5.2rem;
+  gap: 0.4rem;
+}
+
+.inspector-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.io-table {
+  width: 100%;
+  border-collapse: collapse;
+  font: 500 0.8rem / 1.4 var(--font-code);
+}
+
+.io-table th,
+.io-table td {
+  padding: 0.38rem 0.5rem;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+}
+
+.io-table th {
+  color: var(--muted);
+  font-size: 0.74rem;
+}
+
+.io-table td:last-child {
+  text-align: right;
+  font-weight: 700;
+}
+
+.io-badge-1 { color: var(--sig-high); }
+.io-badge-0 { color: var(--sig-low); }
+
+.saved-list {
+  display: grid;
+  gap: 0.5rem;
+  max-height: 16rem;
+  overflow-y: auto;
+}
+
+.saved-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-inset);
+}
+
+.saved-item-meta {
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+
+/* Bottom Status Bar */
+.sim-statusbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-inline: 0.9rem;
+  background: var(--bg-panel);
+  border-top: 1px solid var(--border);
+  font: 500 0.75rem / 1 var(--font-code);
+  color: var(--muted);
+  overflow-x: auto;
+  white-space: nowrap;
+}
+
+.status-legend {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+}
+
+.legend-dot {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.legend-dot::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.legend-v { color: var(--sig-voltage); }
+.legend-i { color: var(--sig-current); }
+.legend-h { color: var(--sig-high); }
+
+.mobile-drawer-btn {
+  display: none;
+}
+
+@media (max-width: 62rem) {
+  .sim-workbench {
+    grid-template-columns: 1fr;
+  }
+
+  .mobile-drawer-btn {
+    display: inline-flex;
+  }
+
+  .palette-panel,
+  .inspector-panel {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    z-index: 15;
+    width: min(280px, 86vw);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+    display: none;
+  }
+
+  .palette-panel { left: 0; }
+  .inspector-panel { right: 0; }
+
+  .palette-panel.is-open,
+  .inspector-panel.is-open {
+    display: flex;
+  }
+
+  .canvas-shortcuts {
+    display: none;
+  }
+}
