@@ -1,5 +1,5 @@
 import { getApp, getApps, initializeApp, type FirebaseApp } from "firebase/app";
-import { initializeAppCheck, ReCaptchaV3Provider } from "firebase/app-check";
+import { initializeAppCheck, ReCaptchaEnterpriseProvider, ReCaptchaV3Provider } from "firebase/app-check";
 import { getAuth, type Auth } from "firebase/auth";
 import { getFirestore, type Firestore } from "firebase/firestore";
 
@@ -18,10 +18,14 @@ export const firebaseApp: FirebaseApp = getApps().length
   : initializeApp(DEFAULT_CONFIG);
 
 const appCheckSiteKey = import.meta.env.VITE_FIREBASE_APP_CHECK_SITE_KEY?.trim();
+const appCheckProvider = import.meta.env.VITE_FIREBASE_APP_CHECK_PROVIDER?.trim().toLowerCase();
 if (typeof window !== "undefined" && appCheckSiteKey) {
   try {
     initializeAppCheck(firebaseApp, {
-      provider: new ReCaptchaV3Provider(appCheckSiteKey),
+      provider:
+        appCheckProvider === "v3"
+          ? new ReCaptchaV3Provider(appCheckSiteKey)
+          : new ReCaptchaEnterpriseProvider(appCheckSiteKey),
       isTokenAutoRefreshEnabled: true,
     });
   } catch {
