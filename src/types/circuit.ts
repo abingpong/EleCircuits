@@ -300,6 +300,8 @@ export interface ElectronicScopeSample {
   v: number;
   i: number;
   label: string;
+  v2?: number;
+  label2?: string;
 }
 
 export interface LogicScopeSample {

@@ -8,17 +8,28 @@ import {
   type PointerEvent,
 } from "react";
 import { useSearchParams } from "react-router-dom";
-import { AuthGate } from "../components/auth/AuthGate";
 import { AuthModal } from "../components/auth/AuthModal";
 import { BlueprintCanvas } from "../components/simulator/BlueprintCanvas";
 import { InspectorPanel } from "../components/simulator/InspectorPanel";
+import { LabReportModal } from "../components/simulator/LabReportModal";
 import { OscilloscopePanel } from "../components/simulator/OscilloscopePanel";
 import { PalettePanel } from "../components/simulator/PalettePanel";
 import { ProjectsModal } from "../components/simulator/ProjectsModal";
+import { ShortcutsModal } from "../components/simulator/ShortcutsModal";
 import { StatusBar } from "../components/simulator/StatusBar";
 import { TopBar } from "../components/simulator/TopBar";
 import { TruthTableModal } from "../components/simulator/TruthTableModal";
+import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
+import { isComponentUnlocked } from "../engine/accessTier";
+import { useBoardHistory, type BoardSnapshot } from "../hooks/useBoardHistory";
+import { loadLocalDraft, useDraftAutosave } from "../hooks/useDraftAutosave";
+import { useKeyboardShortcuts } from "../hooks/useKeyboardShortcuts";
+import {
+  deleteCustomICFromCloud,
+  listCustomICsFromCloud,
+  saveCustomICToCloud,
+} from "../lib/authService";
 import {
   FLOW_DASH_PERIOD,
   computeFlowMetrics,
@@ -39,7 +50,13 @@ import {
   unpackSubcircuit,
 } from "../engine/subcircuit";
 import { exportSchematicPng, exportSchematicSvg } from "../lib/exportSchematic";
-import { decodeSharedCircuit, encodeSharedCircuit } from "../lib/shareCircuit";
+import {
+  decodeSharedCircuit,
+  decodeSharedCircuitAsync,
+  encodeSharedCircuitCompressed,
+  parseCircuitJson,
+  serializeCircuitJson,
+} from "../lib/shareCircuit";
 import {
   ELECTRONIC_PRESETS,
   GRID,
@@ -63,16 +80,6 @@ import type {
   Wire,
 } from "../types/circuit";
 
-interface BoardSnapshot {
-  components: CircuitComponent[];
-  wires: Wire[];
-}
-
-interface BoardHistory {
-  undo: BoardSnapshot[];
-  redo: BoardSnapshot[];
-}
-
 interface BoardState {
   mode: CircuitMode;
   components: CircuitComponent[];
@@ -86,6 +93,9 @@ interface BoardState {
   indCurrents: Map<string, number>;
   nextSeq: number;
   presetId: string;
+  activeProjectId: string | null;
+  activeProjectName: string | null;
+  isDirty: boolean;
 }
 
 function createInitialBoard(mode: CircuitMode, presetId?: string | null): BoardState {
@@ -105,6 +115,9 @@ function createInitialBoard(mode: CircuitMode, presetId?: string | null): BoardS
     indCurrents: new Map(),
     nextSeq: preset.components.length + 1,
     presetId: preset.id,
+    activeProjectId: null,
+    activeProjectName: null,
+    isDirty: false,
   };
 }
 
@@ -140,13 +153,22 @@ function computeFitTransform(
 export default function SimulatorPage() {
   const [searchParams] = useSearchParams();
   const { theme } = useTheme();
+  const { user, displayName } = useAuth();
+  const isAuthenticated = Boolean(user);
+
+  const shareToken = searchParams.get("share");
   const initialShared = useMemo(() => {
-    const token = searchParams.get("share");
-    return token ? decodeSharedCircuit(token) : null;
-  }, [searchParams]);
+    return shareToken && !shareToken.trim().startsWith("z1.")
+      ? decodeSharedCircuit(shareToken)
+      : null;
+  }, [shareToken]);
+  const initialPreset = searchParams.get("preset");
   const initialMode: CircuitMode =
     initialShared?.mode ?? (searchParams.get("mode") === "logic" ? "logic" : "electronic");
-  const initialPreset = searchParams.get("preset");
+
+  const [restoredFromDraft] = useState<boolean>(() =>
+    Boolean(!shareToken && !initialPreset && loadLocalDraft())
+  );
 
   const [activeMode, setActiveMode] = useState<CircuitMode>(initialMode);
   const [boards, setBoards] = useState<Record<CircuitMode, BoardState>>(() => {
@@ -164,13 +186,29 @@ export default function SimulatorPage() {
       target.wires = structuredClone(initialShared.wires);
       target.nextSeq = target.components.length + 1;
       target.presetId = "shared";
+      target.activeProjectName = initialShared.name || "Skematik Bersama";
+    } else if (!shareToken && !initialPreset) {
+      const draft = loadLocalDraft();
+      if (draft?.electronic) {
+        elec.components = structuredClone(draft.electronic.components);
+        elec.wires = structuredClone(draft.electronic.wires);
+        elec.nextSeq = elec.components.length + 1;
+        elec.presetId = draft.electronic.presetId;
+        elec.activeProjectId = draft.electronic.activeProjectId;
+        elec.activeProjectName = draft.electronic.activeProjectName;
+      }
+      if (draft?.logic) {
+        logic.components = structuredClone(draft.logic.components);
+        logic.wires = structuredClone(draft.logic.wires);
+        logic.nextSeq = logic.components.length + 1;
+        logic.presetId = draft.logic.presetId;
+        logic.activeProjectId = draft.logic.activeProjectId;
+        logic.activeProjectName = draft.logic.activeProjectName;
+      }
     }
     return { electronic: elec, logic };
   });
-  const [histories, setHistories] = useState<Record<CircuitMode, BoardHistory>>({
-    electronic: { undo: [], redo: [] },
-    logic: { undo: [], redo: [] },
-  });
+  const { histories, setHistories, pushUndoSnapshot } = useBoardHistory();
 
   const [playing, setPlaying] = useState(true);
   const [electronFlow, setElectronFlow] = useState(false);
@@ -185,9 +223,13 @@ export default function SimulatorPage() {
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [projectsOpen, setProjectsOpen] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authModalContext, setAuthModalContext] = useState("");
   const [scopeOpen, setScopeOpen] = useState(false);
   const [scopeFrozen, setScopeFrozen] = useState(false);
+  const [scopeCh2Id, setScopeCh2Id] = useState("");
   const [truthTableOpen, setTruthTableOpen] = useState(false);
+  const [labReportOpen, setLabReportOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [showNodeVoltages, setShowNodeVoltages] = useState(false);
   const [probeMode, setProbeMode] = useState(false);
   const [probePins, setProbePins] = useState<PendingPin[]>([]);
@@ -198,6 +240,7 @@ export default function SimulatorPage() {
     w: number;
     h: number;
   } | null>(null);
+  const paletteSearchRef = useRef<HTMLInputElement | null>(null);
 
   const [elecEval, setElecEval] = useState<ElectronicSolution | null>(() => {
     const b = boards.electronic;
@@ -263,6 +306,7 @@ export default function SimulatorPage() {
     electronFlow: boolean;
     flowSpeed: number;
     scopeFrozen: boolean;
+    scopeCh2Id: string;
     board: BoardState;
     elecEval: ElectronicSolution | null;
     logicEval: LogicSolution | null;
@@ -272,6 +316,7 @@ export default function SimulatorPage() {
     electronFlow,
     flowSpeed,
     scopeFrozen,
+    scopeCh2Id,
     board: currentBoard,
     elecEval,
     logicEval,
@@ -283,18 +328,92 @@ export default function SimulatorPage() {
     electronFlow,
     flowSpeed,
     scopeFrozen,
+    scopeCh2Id,
     board: currentBoard,
     elecEval,
     logicEval,
   };
+
+  useDraftAutosave({
+    boards,
+    hasUnsavedChanges: boards.electronic.isDirty || boards.logic.isDirty,
+    enabled: !shareToken,
+  });
 
   useEffect(() => {
     document.body.className = "sim-page";
     document.title = "Papan Blueprint Simulator — EleCircuits";
     if (initialShared) {
       setStatusText(`Skematik bersama dimuat: ${initialShared.name || "Rangkaian"}`);
+    } else if (restoredFromDraft) {
+      setStatusText("Draft lokal terakhir dipulihkan.");
     }
-  }, [initialShared]);
+  }, [initialShared, restoredFromDraft]);
+
+  // Dekode tautan berbagi terkompresi (`z1.`) secara asinkron
+  useEffect(() => {
+    if (!shareToken || !shareToken.trim().startsWith("z1.")) return;
+    let cancelled = false;
+    void decodeSharedCircuitAsync(shareToken).then((shared) => {
+      if (cancelled || !shared) return;
+      const targetMode: CircuitMode = shared.mode === "logic" ? "logic" : "electronic";
+      const comps = structuredClone(shared.components);
+      const wires = structuredClone(shared.wires);
+      const rect = svgRef.current?.getBoundingClientRect();
+      const fit = computeFitTransform(comps, rect) || { panX: 40, panY: 20, zoom: 1 };
+      const nextBoard: BoardState = {
+        mode: targetMode,
+        components: comps,
+        wires,
+        ...fit,
+        selection: null,
+        multiSelection: [],
+        capVoltages: new Map(),
+        indCurrents: new Map(),
+        nextSeq: comps.length + 1,
+        presetId: "shared",
+        activeProjectId: null,
+        activeProjectName: shared.name || "Skematik Bersama",
+        isDirty: false,
+      };
+      setBoards((prev) => ({ ...prev, [targetMode]: nextBoard }));
+      setActiveMode(targetMode);
+      if (targetMode === "electronic") {
+        setElecEval(solveElectronic(comps, wires, { dt: 0, simTime: 0 }));
+      } else {
+        setLogicEval(simulateLogic(comps, wires));
+      }
+      setStatusText(`Skematik bersama dimuat: ${shared.name || "Rangkaian"}`);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [shareToken]);
+
+  // Sinkronkan Custom IC dari Cloud Firestore ketika user masuk akun
+  useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
+    void listCustomICsFromCloud(user.uid)
+      .then((cloudICs) => {
+        if (cancelled) return;
+        const local = loadCustomICs();
+        const mergedMap = new Map<string, SubcircuitDef>();
+        for (const ic of cloudICs) mergedMap.set(ic.id, ic);
+        for (const ic of local) {
+          if (!mergedMap.has(ic.id)) mergedMap.set(ic.id, ic);
+        }
+        const merged = [...mergedMap.values()].slice(0, 24);
+        setCustomICs(merged);
+        for (const ic of merged) saveCustomIC(ic);
+      })
+      .catch(() => {
+        // Abaikan kegagalan offline; tetap gunakan cache lokal
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
 
   // Nada Web Audio untuk Buzzer aktif yang tidak dibisukan
   useEffect(() => {
@@ -351,22 +470,12 @@ export default function SimulatorPage() {
     };
   }, []);
 
-  const pushUndoSnapshot = useCallback(
-    (mode: CircuitMode, components: CircuitComponent[], wires: Wire[]) => {
-      const snap: BoardSnapshot = {
-        components: structuredClone(components),
-        wires: structuredClone(wires),
-      };
-      setHistories((prev) => ({
-        ...prev,
-        [mode]: {
-          undo: [...prev[mode].undo.slice(-39), snap],
-          redo: [],
-        },
-      }));
-    },
-    []
-  );
+  const openAuthForFeature = useCallback((featureLabel: string) => {
+    setAuthModalContext(
+      `Masuk akun EleCircuits untuk mengakses ${featureLabel}. Mode Tamu tetap bisa dipakai untuk komponen dasar & ekspor lokal.`
+    );
+    setAuthModalOpen(true);
+  }, []);
 
   const reEvaluateBoard = useCallback((mode: CircuitMode, targetBoard: BoardState, dt = 0) => {
     if (mode === "electronic") {
@@ -460,12 +569,18 @@ export default function SimulatorPage() {
               if (targetComp && activeEval) {
                 const st = activeEval.compStates.get(targetComp.id);
                 if (st) {
+                  const ch2Comp = cur.scopeCh2Id
+                    ? cur.board.components.find((c) => c.id === cur.scopeCh2Id)
+                    : undefined;
+                  const st2 = ch2Comp ? activeEval.compStates.get(ch2Comp.id) : undefined;
                   const arr = elecSamplesRef.current;
                   arr.push({
                     t: simTimeRef.current,
                     v: st.capVoltage ?? st.voltageDrop,
                     i: st.current,
                     label: targetComp.label || targetComp.type,
+                    v2: st2 ? st2.capVoltage ?? st2.voltageDrop : undefined,
+                    label2: ch2Comp ? ch2Comp.label || ch2Comp.type : undefined,
                   });
                   if (arr.length > 220) arr.shift();
                 }
@@ -600,9 +715,12 @@ export default function SimulatorPage() {
   }, []);
 
   const updateCurrentBoard = useCallback(
-    (updater: (b: BoardState) => BoardState, evaluateAfter = false) => {
+    (updater: (b: BoardState) => BoardState, evaluateAfter = false, markDirty = false) => {
       setBoards((prev) => {
         let nextBoard = updater(prev[activeMode]);
+        if (markDirty && !nextBoard.isDirty) {
+          nextBoard = { ...nextBoard, isDirty: true };
+        }
         if (evaluateAfter) {
           if (activeMode === "logic") {
             const stepped = stepSequentialComponents(nextBoard.components, nextBoard.wires);
@@ -625,12 +743,16 @@ export default function SimulatorPage() {
     const comp = bCur.components.find((c) => c.id === sel.id);
     if (!comp) return;
     pushUndoSnapshot(evalRef.current.activeMode, bCur.components, bCur.wires);
-    updateCurrentBoard((b) => ({
-      ...b,
-      components: b.components.map((c) =>
-        c.id === sel.id ? { ...c, rotation: ((c.rotation || 0) + 90) % 360 } : c
-      ),
-    }));
+    updateCurrentBoard(
+      (b) => ({
+        ...b,
+        components: b.components.map((c) =>
+          c.id === sel.id ? { ...c, rotation: ((c.rotation || 0) + 90) % 360 } : c
+        ),
+      }),
+      false,
+      true
+    );
     setStatusText((comp.label || "Komponen") + " diputar 90°.");
   }, [pushUndoSnapshot, updateCurrentBoard]);
 
@@ -648,6 +770,7 @@ export default function SimulatorPage() {
           selection: null,
           multiSelection: [],
         }),
+        true,
         true
       );
       setStatusText(`${multiIds.length} komponen dihapus.`);
@@ -665,6 +788,7 @@ export default function SimulatorPage() {
           wires: b.wires.filter((w) => w.id !== sel.id),
           selection: null,
         }),
+        true,
         true
       );
       setStatusText("Kabel dihapus.");
@@ -677,6 +801,7 @@ export default function SimulatorPage() {
           wires: b.wires.filter((w) => w.fromComp !== sel.id && w.toComp !== sel.id),
           selection: null,
         }),
+        true,
         true
       );
       setStatusText((comp?.label || "Komponen") + " dihapus.");
@@ -840,86 +965,74 @@ export default function SimulatorPage() {
           selection: newIds.length === 1 ? { kind: "comp", id: newIds[0] } : null,
           multiSelection: newIds.length > 1 ? newIds : [],
         };
-      }, true);
+      }, true, true);
       setStatusText(`${srcComps.length} komponen ditempel ke papan.`);
     },
     [pushUndoSnapshot, updateCurrentBoard]
   );
 
-  // Pintasan keyboard global papan
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null;
-      if (target?.closest("input, select, textarea, dialog[open]")) return;
-      const mod = event.ctrlKey || event.metaKey;
-      if (mod && event.key.toLowerCase() === "z") {
-        event.preventDefault();
-        if (event.shiftKey) handleRedo();
-        else handleUndo();
-      } else if (mod && event.key.toLowerCase() === "y") {
-        event.preventDefault();
-        handleRedo();
-      } else if (mod && event.key.toLowerCase() === "c") {
-        event.preventDefault();
-        handleCopySelection();
-      } else if (mod && event.key.toLowerCase() === "v") {
-        event.preventDefault();
-        handlePasteClipboard();
-      } else if (mod && event.key.toLowerCase() === "d") {
-        const bCur = evalRef.current.board;
-        const ids =
-          bCur.multiSelection.length > 0
-            ? bCur.multiSelection
-            : bCur.selection?.kind === "comp"
-              ? [bCur.selection.id]
-              : [];
-        if (ids.length > 0) {
-          event.preventDefault();
-          const idSet = new Set(ids);
-          handlePasteClipboard(
-            bCur.components.filter((c) => idSet.has(c.id)),
-            bCur.wires.filter((w) => idSet.has(w.fromComp) && idSet.has(w.toComp))
-          );
-        }
-      } else if (event.code === "Space") {
-        event.preventDefault();
-        setPlaying((p) => !p);
-      } else if (event.key === "r" || event.key === "R") {
-        rotateSelection();
-      } else if ((event.key === "p" || event.key === "P") && evalRef.current.activeMode === "electronic") {
-        setProbeMode((v) => {
-          const next = !v;
-          setStatusText(
-            next ? "Mode Probe aktif: klik 2 pin untuk mengukur ΔV & Thevenin/Norton." : "Mode Probe dimatikan."
-          );
-          return next;
-        });
-      } else if (event.key === "Delete" || event.key === "Backspace") {
-        const bCur = evalRef.current.board;
-        if (bCur.selection || bCur.multiSelection.length > 0) {
-          event.preventDefault();
-          deleteSelection();
-        }
-      } else if (event.key === "Escape") {
-        setPendingPin(null);
-        setPreviewPoint(null);
-        setMarqueeRect(null);
-        setProbeMode(false);
-        setProbePins([]);
-        updateCurrentBoard((b) => ({ ...b, selection: null, multiSelection: [] }));
-      }
-    };
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, [
-    handleUndo,
-    handleRedo,
-    handleCopySelection,
-    handlePasteClipboard,
-    rotateSelection,
-    deleteSelection,
-    updateCurrentBoard,
-  ]);
+  const handleDuplicateCurrentSelection = useCallback(() => {
+    const bCur = evalRef.current.board;
+    const ids =
+      bCur.multiSelection.length > 0
+        ? bCur.multiSelection
+        : bCur.selection?.kind === "comp"
+          ? [bCur.selection.id]
+          : [];
+    if (ids.length === 0) return;
+    const idSet = new Set(ids);
+    handlePasteClipboard(
+      bCur.components.filter((c) => idSet.has(c.id)),
+      bCur.wires.filter((w) => idSet.has(w.fromComp) && idSet.has(w.toComp))
+    );
+  }, [handlePasteClipboard]);
+
+  useKeyboardShortcuts({
+    activeMode,
+    hasSelection: Boolean(currentBoard.selection || currentBoard.multiSelection.length > 0),
+    onUndo: handleUndo,
+    onRedo: handleRedo,
+    onCopy: handleCopySelection,
+    onPaste: () => handlePasteClipboard(),
+    onDuplicate: handleDuplicateCurrentSelection,
+    onSave: () => {
+      if (isAuthenticated) setProjectsOpen(true);
+      else openAuthForFeature("penyimpanan cloud");
+    },
+    onTogglePlay: () => {
+      setPlaying((p) => {
+        const next = !p;
+        setStatusText(next ? "Simulasi berjalan." : "Simulasi dijeda.");
+        return next;
+      });
+    },
+    onRotate: rotateSelection,
+    onToggleProbe: () => {
+      setProbeMode((v) => {
+        const next = !v;
+        setStatusText(
+          next
+            ? "Mode Probe aktif: klik 2 pin untuk mengukur ΔV & Thevenin/Norton."
+            : "Mode Probe dimatikan."
+        );
+        return next;
+      });
+    },
+    onDelete: deleteSelection,
+    onEscape: () => {
+      setPendingPin(null);
+      setPreviewPoint(null);
+      setMarqueeRect(null);
+      setProbeMode(false);
+      setProbePins([]);
+      updateCurrentBoard((b) => ({ ...b, selection: null, multiSelection: [] }));
+    },
+    onFocusPaletteSearch: () => {
+      setPaletteOpen(true);
+      window.setTimeout(() => paletteSearchRef.current?.focus(), 0);
+    },
+    onToggleShortcuts: () => setShortcutsOpen((v) => !v),
+  });
 
   function screenToWorld(clientX: number, clientY: number) {
     const rect = svgRef.current?.getBoundingClientRect();
@@ -931,46 +1044,60 @@ export default function SimulatorPage() {
     };
   }
 
-  function handleAddComponent(type: string) {
+  function handleAddComponent(type: string, targetWorldPos?: { x: number; y: number }) {
     const def = getDef(activeMode, type);
     if (!def) return;
+    if (!isComponentUnlocked(activeMode, type, isAuthenticated)) {
+      openAuthForFeature(def.name);
+      return;
+    }
     const rect = svgRef.current?.getBoundingClientRect() || { width: 640, height: 480 };
     pushUndoSnapshot(activeMode, currentBoard.components, currentBoard.wires);
 
     let addedLabel = "";
-    updateCurrentBoard((b) => {
-      const cx = snapToGrid((rect.width / 2 - b.panX) / b.zoom);
-      const cy = snapToGrid((rect.height / 2 - b.panY) / b.zoom);
-      let x = cx;
-      let y = cy;
-      let step = 0;
-      while (
-        b.components.some((c) => Math.abs(c.x - x) < 70 && Math.abs(c.y - y) < 55) &&
-        step < 30
-      ) {
-        step++;
-        x = snapToGrid(cx + ((step % 4) - 1.5) * 80);
-        y = snapToGrid(cy + Math.floor(step / 4) * 80);
-      }
-      const seq = b.nextSeq;
-      const comp: CircuitComponent = {
-        id: activeMode[0] + seq + "_" + Date.now().toString(36).slice(-3),
-        mode: activeMode,
-        type,
-        label: def.prefix + seq,
-        x,
-        y,
-        rotation: 0,
-        props: structuredClone(def.defaults),
-      };
-      addedLabel = comp.label || def.name;
-      return {
-        ...b,
-        nextSeq: seq + 1,
-        components: [...b.components, comp],
-        selection: { kind: "comp", id: comp.id },
-      };
-    }, true);
+    updateCurrentBoard(
+      (b) => {
+        const cx = targetWorldPos
+          ? snapToGrid(targetWorldPos.x)
+          : snapToGrid((rect.width / 2 - b.panX) / b.zoom);
+        const cy = targetWorldPos
+          ? snapToGrid(targetWorldPos.y)
+          : snapToGrid((rect.height / 2 - b.panY) / b.zoom);
+        let x = cx;
+        let y = cy;
+        if (!targetWorldPos) {
+          let step = 0;
+          while (
+            b.components.some((c) => Math.abs(c.x - x) < 70 && Math.abs(c.y - y) < 55) &&
+            step < 30
+          ) {
+            step++;
+            x = snapToGrid(cx + ((step % 4) - 1.5) * 80);
+            y = snapToGrid(cy + Math.floor(step / 4) * 80);
+          }
+        }
+        const seq = b.nextSeq;
+        const comp: CircuitComponent = {
+          id: activeMode[0] + seq + "_" + Date.now().toString(36).slice(-3),
+          mode: activeMode,
+          type,
+          label: def.prefix + seq,
+          x,
+          y,
+          rotation: 0,
+          props: structuredClone(def.defaults),
+        };
+        addedLabel = comp.label || def.name;
+        return {
+          ...b,
+          nextSeq: seq + 1,
+          components: [...b.components, comp],
+          selection: { kind: "comp", id: comp.id },
+        };
+      },
+      true,
+      true
+    );
 
     setPendingPin(null);
     setPreviewPoint(null);
@@ -978,6 +1105,22 @@ export default function SimulatorPage() {
     setStatusText(
       addedLabel + " ditambahkan. Seret untuk atur posisi atau klik pin untuk menyambung."
     );
+  }
+
+  function handleDropComponent(
+    payload: { kind: "builtin"; type: string } | { kind: "subcircuit"; id: string },
+    clientX: number,
+    clientY: number
+  ) {
+    const world = screenToWorld(clientX, clientY);
+    if (payload.kind === "builtin") {
+      handleAddComponent(payload.type, world);
+      return;
+    }
+    const ic = modeCustomICs.find((item) => item.id === payload.id);
+    if (ic) {
+      handleAddCustomIC(ic, world);
+    }
   }
 
   function connectPins(a: PendingPin, bPin: PendingPin) {
@@ -1034,7 +1177,7 @@ export default function SimulatorPage() {
           wires: [...filtered, wire],
           selection: { kind: "wire", id: wire.id },
         };
-      }, true);
+      }, true, true);
     } else {
       if (a.compId === bPin.compId) {
         setStatusText("Pilih pin dari komponen yang berbeda.");
@@ -1071,7 +1214,7 @@ export default function SimulatorPage() {
           wires: [...prev.wires, wire],
           selection: { kind: "wire", id: wire.id },
         };
-      }, true);
+      }, true, true);
     }
 
     setPendingPin(null);
@@ -1304,6 +1447,7 @@ export default function SimulatorPage() {
           drag.preDragSnapshot.components,
           drag.preDragSnapshot.wires
         );
+        updateCurrentBoard((b) => ({ ...b, isDirty: true }), false, true);
       }
       if (!drag.moved && drag.hitSwitch) {
         const comp = evalRef.current.board.components.find((c) => c.id === drag.compId);
@@ -1378,6 +1522,22 @@ export default function SimulatorPage() {
     [updateCurrentBoard]
   );
 
+  const handlePinchZoom = useCallback(
+    (clientX: number, clientY: number, scaleRatio: number, panDx: number, panDy: number) => {
+      const rect = svgRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      const mx = clientX - rect.left;
+      const my = clientY - rect.top;
+      updateCurrentBoard((b) => {
+        const nextZoom = Math.max(0.45, Math.min(2.2, b.zoom * scaleRatio));
+        const panX = mx - ((mx - b.panX) / b.zoom) * nextZoom + panDx;
+        const panY = my - ((my - b.panY) / b.zoom) * nextZoom + panDy;
+        return { ...b, zoom: nextZoom, panX, panY };
+      });
+    },
+    [updateCurrentBoard]
+  );
+
   function zoomStep(factor: number) {
     const rect = svgRef.current?.getBoundingClientRect() || { width: 640, height: 480 };
     const mx = rect.width / 2;
@@ -1428,6 +1588,9 @@ export default function SimulatorPage() {
       indCurrents: new Map(),
       nextSeq: comps.length + 1,
       presetId: preset.id,
+      activeProjectId: null,
+      activeProjectName: null,
+      isDirty: false,
     };
     setBoards((prev) => ({ ...prev, [activeMode]: nextBoard }));
     reEvaluateBoard(activeMode, nextBoard, 0);
@@ -1485,22 +1648,106 @@ export default function SimulatorPage() {
         indCurrents: new Map(),
         selection: null,
         multiSelection: [],
+        activeProjectId: null,
+        activeProjectName: null,
       }),
+      true,
       true
     );
     setStatusText("Papan dikosongkan.");
   }
 
-  function handleShareLink() {
-    const token = encodeSharedCircuit({
-      name: currentBoard.presetId || "Rangkaian EleCircuits",
+  async function handleShareLink() {
+    const token = await encodeSharedCircuitCompressed({
+      name: currentBoard.activeProjectName || currentBoard.presetId || "Rangkaian EleCircuits",
       mode: activeMode,
       components: currentBoard.components,
       wires: currentBoard.wires,
     });
     const url = `${window.location.origin}/simulator?share=${token}`;
     void navigator.clipboard?.writeText(url);
-    setStatusText("Tautan bagikan skematik disalin ke clipboard.");
+    setStatusText("Tautan bagikan terkompresi disalin ke clipboard.");
+  }
+
+  function handleExportJson() {
+    const json = serializeCircuitJson({
+      name: currentBoard.activeProjectName || currentBoard.presetId || "Rangkaian EleCircuits",
+      mode: activeMode,
+      components: currentBoard.components,
+      wires: currentBoard.wires,
+    });
+    const blob = new Blob([json], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `elecircuits-${activeMode}-${currentBoard.presetId || "rangkaian"}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setStatusText("Skematik diekspor sebagai file JSON.");
+  }
+
+  function handleImportJson(rawText: string) {
+    const parsed = parseCircuitJson(rawText);
+    if (!parsed) {
+      setStatusText("File JSON tidak valid atau melebihi batas komponen.");
+      return;
+    }
+    const targetMode: CircuitMode = parsed.mode === "logic" ? "logic" : "electronic";
+    pushUndoSnapshot(targetMode, boards[targetMode].components, boards[targetMode].wires);
+    const comps = structuredClone(parsed.components);
+    const wires = structuredClone(parsed.wires);
+    const rect = svgRef.current?.getBoundingClientRect();
+    const fit = computeFitTransform(comps, rect) || { panX: 40, panY: 20, zoom: 1 };
+    const nextBoard: BoardState = {
+      mode: targetMode,
+      components: comps,
+      wires,
+      ...fit,
+      selection: null,
+      multiSelection: [],
+      capVoltages: new Map(),
+      indCurrents: new Map(),
+      nextSeq: comps.length + 1,
+      presetId: "json-import",
+      activeProjectId: null,
+      activeProjectName: parsed.name || "Impor JSON",
+      isDirty: true,
+    };
+    setBoards((prev) => ({ ...prev, [targetMode]: nextBoard }));
+    setActiveMode(targetMode);
+    reEvaluateBoard(targetMode, nextBoard, 0);
+    setStatusText(`Skematik JSON dimuat: ${parsed.name || "Rangkaian"}`);
+  }
+
+  function handleSynthesizeLogic(
+    comps: CircuitComponent[],
+    wires: Wire[],
+    exprLabel: string
+  ) {
+    pushUndoSnapshot("logic", boards.logic.components, boards.logic.wires);
+    const rect = svgRef.current?.getBoundingClientRect();
+    const fit = computeFitTransform(comps, rect) || { panX: 40, panY: 20, zoom: 1 };
+    const nextBoard: BoardState = {
+      mode: "logic",
+      components: structuredClone(comps),
+      wires: structuredClone(wires),
+      ...fit,
+      selection: null,
+      multiSelection: [],
+      capVoltages: new Map(),
+      indCurrents: new Map(),
+      nextSeq: comps.length + 1,
+      presetId: "synth",
+      activeProjectId: null,
+      activeProjectName: `Sintesis: ${exprLabel}`,
+      isDirty: true,
+    };
+    setBoards((prev) => ({ ...prev, logic: nextBoard }));
+    setActiveMode("logic");
+    reEvaluateBoard("logic", nextBoard, 0);
+    setStatusText(`Rangkaian disintesis dari ekspresi: ${exprLabel}`);
   }
 
   function handleAutoAlign() {
@@ -1526,7 +1773,7 @@ export default function SimulatorPage() {
           return p ? { ...c, x: p.x, y: p.y } : c;
         }),
       };
-    }, false);
+    }, false, true);
     setStatusText("Komponen dirapikan ke grid 20 px.");
   }
 
@@ -1562,6 +1809,9 @@ export default function SimulatorPage() {
       indCurrents: new Map(),
       nextSeq: comps.length + 1,
       presetId: item.id,
+      activeProjectId: item.id,
+      activeProjectName: item.name,
+      isDirty: false,
     };
     setBoards((prev) => ({ ...prev, [targetMode]: nextBoard }));
     setActiveMode(targetMode);
@@ -1591,16 +1841,24 @@ export default function SimulatorPage() {
 
   function handleUpdateWireColor(wireId: string, color: string) {
     pushUndoSnapshot(activeMode, currentBoard.components, currentBoard.wires);
-    updateCurrentBoard((b) => ({
-      ...b,
-      wires: b.wires.map((w) =>
-        w.id === wireId ? { ...w, color: color || undefined } : w
-      ),
-    }));
+    updateCurrentBoard(
+      (b) => ({
+        ...b,
+        wires: b.wires.map((w) =>
+          w.id === wireId ? { ...w, color: color || undefined } : w
+        ),
+      }),
+      false,
+      true
+    );
     setStatusText("Warna kabel diperbarui.");
   }
 
   function handleCreateSubcircuit(name: string) {
+    if (!isAuthenticated) {
+      openAuthForFeature("pembuatan & sinkronisasi Custom IC");
+      return;
+    }
     const ids =
       currentBoard.multiSelection.length > 1
         ? currentBoard.multiSelection
@@ -1619,6 +1877,9 @@ export default function SimulatorPage() {
     pushUndoSnapshot(activeMode, currentBoard.components, currentBoard.wires);
     const updatedLibrary = saveCustomIC(res.subcircuitDef);
     setCustomICs(updatedLibrary);
+    if (user) {
+      void saveCustomICToCloud(user, res.subcircuitDef).catch(() => {});
+    }
     updateCurrentBoard(
       (b) => ({
         ...b,
@@ -1628,18 +1889,27 @@ export default function SimulatorPage() {
         selection: { kind: "comp", id: res.instanceComp.id },
         multiSelection: [],
       }),
+      true,
       true
     );
-    setStatusText(`Custom IC "${res.subcircuitDef.name}" dibuat & disimpan ke palet.`);
+    setStatusText(`Custom IC "${res.subcircuitDef.name}" dibuat & disinkronkan.`);
   }
 
-  function handleAddCustomIC(def: SubcircuitDef) {
+  function handleAddCustomIC(def: SubcircuitDef, targetWorldPos?: { x: number; y: number }) {
+    if (!isAuthenticated) {
+      openAuthForFeature(`Custom IC "${def.name}"`);
+      return;
+    }
     const rect = svgRef.current?.getBoundingClientRect() || { width: 640, height: 480 };
     pushUndoSnapshot(activeMode, currentBoard.components, currentBoard.wires);
     updateCurrentBoard(
       (b) => {
-        const cx = snapToGrid((rect.width / 2 - b.panX) / b.zoom);
-        const cy = snapToGrid((rect.height / 2 - b.panY) / b.zoom);
+        const cx = targetWorldPos
+          ? snapToGrid(targetWorldPos.x)
+          : snapToGrid((rect.width / 2 - b.panX) / b.zoom);
+        const cy = targetWorldPos
+          ? snapToGrid(targetWorldPos.y)
+          : snapToGrid((rect.height / 2 - b.panY) / b.zoom);
         const seq = b.nextSeq;
         const comp: CircuitComponent = {
           id: "ic_" + seq + "_" + Date.now().toString(36).slice(-3),
@@ -1659,6 +1929,7 @@ export default function SimulatorPage() {
           multiSelection: [],
         };
       },
+      true,
       true
     );
     setPaletteOpen(false);
@@ -1667,7 +1938,10 @@ export default function SimulatorPage() {
 
   function handleDeleteCustomIC(id: string) {
     setCustomICs(deleteCustomIC(id));
-    setStatusText("Custom IC dihapus dari palet lokal.");
+    if (user) {
+      void deleteCustomICFromCloud(user.uid, id).catch(() => {});
+    }
+    setStatusText("Custom IC dihapus.");
   }
 
   function handleUnpackSubcircuit(id: string) {
@@ -1684,6 +1958,7 @@ export default function SimulatorPage() {
         selection: null,
         multiSelection: [],
       }),
+      true,
       true
     );
     setStatusText("Custom IC dibongkar kembali ke kanvas.");
@@ -1721,6 +1996,8 @@ export default function SimulatorPage() {
         canRedo={histories[activeMode].redo.length > 0}
         scopeOpen={scopeOpen}
         showNodeVoltages={showNodeVoltages}
+        isDirty={currentBoard.isDirty}
+        isAuthenticated={isAuthenticated}
         presets={activePresets}
         presetId={currentBoard.presetId}
         zoom={currentBoard.zoom}
@@ -1738,9 +2015,13 @@ export default function SimulatorPage() {
         onToggleScope={() => setScopeOpen((v) => !v)}
         onToggleNodeVoltages={() => setShowNodeVoltages((v) => !v)}
         onOpenTruthTable={() => setTruthTableOpen(true)}
-        onShareLink={handleShareLink}
+        onShareLink={() => void handleShareLink()}
         onAutoAlign={handleAutoAlign}
         onExport={handleExport}
+        onExportJson={handleExportJson}
+        onImportJson={handleImportJson}
+        onOpenLabReport={() => setLabReportOpen(true)}
+        onOpenShortcuts={() => setShortcutsOpen(true)}
         onSelectPreset={handleSelectPreset}
         onToggleFlowDir={() => {
           setElectronFlow((e) => {
@@ -1757,7 +2038,10 @@ export default function SimulatorPage() {
           setFlowSpeed(nextSpeed);
           setStatusText(`Laju animasi arus diatur ke ${nextSpeed}×.`);
         }}
-        onOpenProjects={() => setProjectsOpen(true)}
+        onOpenProjects={() => {
+          if (isAuthenticated) setProjectsOpen(true);
+          else openAuthForFeature("penyimpanan rangkaian di cloud");
+        }}
         onClearBoard={handleClearBoard}
         onZoomIn={() => zoomStep(1.18)}
         onZoomOut={() => zoomStep(0.85)}
@@ -1774,17 +2058,23 @@ export default function SimulatorPage() {
           setPaletteOpen(false);
           setInspectorOpen((v) => !v);
         }}
-        onOpenAuthModal={() => setAuthModalOpen(true)}
+        onOpenAuthModal={() => {
+          setAuthModalContext("");
+          setAuthModalOpen(true);
+        }}
       />
 
       <main className="sim-workbench">
         <PalettePanel
           activeMode={activeMode}
           isOpen={paletteOpen}
+          isAuthenticated={isAuthenticated}
           customICs={modeCustomICs}
-          onAddComponent={handleAddComponent}
-          onAddCustomIC={handleAddCustomIC}
+          searchInputRef={paletteSearchRef}
+          onAddComponent={(type) => handleAddComponent(type)}
+          onAddCustomIC={(ic) => handleAddCustomIC(ic)}
           onDeleteCustomIC={handleDeleteCustomIC}
+          onRequestUnlock={(label) => openAuthForFeature(label)}
           onClose={() => setPaletteOpen(false)}
         />
 
@@ -1816,6 +2106,8 @@ export default function SimulatorPage() {
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
           onWheelZoom={handleWheelZoom}
+          onPinchZoom={handlePinchZoom}
+          onDropComponent={handleDropComponent}
           onToggleProbeMode={() => {
             setProbeMode((v) => {
               const next = !v;
@@ -1842,6 +2134,8 @@ export default function SimulatorPage() {
             components={currentBoard.components}
             wires={currentBoard.wires}
             selectedCompId={currentBoard.selection?.kind === "comp" ? currentBoard.selection.id : null}
+            ch2CompId={scopeCh2Id}
+            onChangeCh2CompId={setScopeCh2Id}
             elecSamplesRef={elecSamplesRef}
             logicSamplesRef={logicSamplesRef}
             onToggleFreeze={() => setScopeFrozen((f) => !f)}
@@ -1891,10 +2185,14 @@ export default function SimulatorPage() {
           onAutoAlign={handleAutoAlign}
           onUpdateCompLabel={(id, label) => {
             pushUndoSnapshot(activeMode, currentBoard.components, currentBoard.wires);
-            updateCurrentBoard((b) => ({
-              ...b,
-              components: b.components.map((c) => (c.id === id ? { ...c, label } : c)),
-            }));
+            updateCurrentBoard(
+              (b) => ({
+                ...b,
+                components: b.components.map((c) => (c.id === id ? { ...c, label } : c)),
+              }),
+              false,
+              true
+            );
           }}
           onUpdateCompProps={(id, patch: Partial<ComponentProps>, reEval = true) => {
             updateCurrentBoard(
@@ -1904,7 +2202,8 @@ export default function SimulatorPage() {
                   c.id === id ? { ...c, props: { ...c.props, ...patch } } : c
                 ),
               }),
-              reEval
+              reEval,
+              true
             );
           }}
           onRotateSelection={rotateSelection}
@@ -1914,8 +2213,6 @@ export default function SimulatorPage() {
       </main>
 
       <StatusBar statusText={statusText} coords={coords} playing={playing} />
-
-      <AuthGate />
 
       <TruthTableModal
         open={truthTableOpen}
@@ -1931,26 +2228,62 @@ export default function SimulatorPage() {
             );
             const stepped = stepSequentialComponents(nextComps, b.wires);
             if (stepped.changed) nextComps = stepped.components;
-            const nextBoard = { ...b, components: nextComps };
+            const nextBoard = { ...b, components: nextComps, isDirty: true };
             setLogicEval(simulateLogic(nextComps, b.wires));
             return { ...prev, logic: nextBoard };
           });
           setStatusText("Kombinasi input diterapkan dari Tabel Kebenaran.");
         }}
+        onSynthesizeCircuit={handleSynthesizeLogic}
         onClose={() => setTruthTableOpen(false)}
       />
 
       <ProjectsModal
         open={projectsOpen}
         activeMode={activeMode}
+        activeProjectId={currentBoard.activeProjectId}
+        activeProjectName={currentBoard.activeProjectName}
         components={currentBoard.components}
         wires={currentBoard.wires}
         onLoadCircuit={handleLoadCloudCircuit}
+        onSavedProject={(saved) => {
+          setBoards((prev) => ({
+            ...prev,
+            [activeMode]: {
+              ...prev[activeMode],
+              activeProjectId: saved.id,
+              activeProjectName: saved.name,
+              isDirty: false,
+            },
+          }));
+        }}
         onStatus={setStatusText}
         onClose={() => setProjectsOpen(false)}
       />
 
-      <AuthModal open={authModalOpen} onClose={() => setAuthModalOpen(false)} />
+      <LabReportModal
+        open={labReportOpen}
+        activeMode={activeMode}
+        projectName={currentBoard.activeProjectName || currentBoard.presetId || "Rangkaian"}
+        svgRef={svgRef}
+        components={currentBoard.components}
+        wires={currentBoard.wires}
+        elecEval={elecEval}
+        logicEval={logicEval}
+        defaultAuthor={displayName}
+        onClose={() => setLabReportOpen(false)}
+      />
+
+      <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+
+      <AuthModal
+        open={authModalOpen}
+        contextText={authModalContext}
+        onClose={() => {
+          setAuthModalContext("");
+          setAuthModalOpen(false);
+        }}
+      />
     </div>
   );
 }

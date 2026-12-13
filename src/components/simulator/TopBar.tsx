@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import { useTheme } from "../../context/ThemeContext";
@@ -13,6 +13,8 @@ interface TopBarProps {
   canRedo: boolean;
   scopeOpen: boolean;
   showNodeVoltages: boolean;
+  isDirty: boolean;
+  isAuthenticated: boolean;
   presets: CircuitPreset[];
   presetId: string;
   zoom: number;
@@ -27,6 +29,10 @@ interface TopBarProps {
   onShareLink: () => void;
   onAutoAlign: () => void;
   onExport: (format: "png" | "svg") => void;
+  onExportJson: () => void;
+  onImportJson: (rawText: string) => void;
+  onOpenLabReport: () => void;
+  onOpenShortcuts: () => void;
   onSelectPreset: (presetId: string) => void;
   onToggleFlowDir: () => void;
   onFlowSpeedChange: (speed: number) => void;
@@ -50,6 +56,8 @@ export function TopBar({
   canRedo,
   scopeOpen,
   showNodeVoltages,
+  isDirty,
+  isAuthenticated,
   presets,
   presetId,
   zoom,
@@ -64,6 +72,10 @@ export function TopBar({
   onShareLink,
   onAutoAlign,
   onExport,
+  onExportJson,
+  onImportJson,
+  onOpenLabReport,
+  onOpenShortcuts,
   onSelectPreset,
   onToggleFlowDir,
   onFlowSpeedChange,
@@ -81,6 +93,7 @@ export function TopBar({
   const { theme, toggleTheme } = useTheme();
   const isLight = theme === "light";
   const [exportOpen, setExportOpen] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   return (
     <header className="sim-topbar">
@@ -331,17 +344,64 @@ export function TopBar({
               >
                 Unduh SVG
               </button>
+              <button
+                type="button"
+                role="menuitem"
+                id="btn-lab-report"
+                onClick={() => {
+                  setExportOpen(false);
+                  onOpenLabReport();
+                }}
+              >
+                Laporan Praktikum (PDF)
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                id="btn-export-json"
+                onClick={() => {
+                  setExportOpen(false);
+                  onExportJson();
+                }}
+              >
+                Ekspor JSON
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                id="btn-import-json"
+                onClick={() => {
+                  setExportOpen(false);
+                  fileInputRef.current?.click();
+                }}
+              >
+                Impor JSON
+              </button>
             </div>
           ) : null}
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".json,application/json"
+            hidden
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (!file) return;
+              void file.text().then((txt) => onImportJson(txt));
+            }}
+          />
         </div>
 
         <button
           className="btn btn-secondary btn-sm"
           type="button"
           id="btn-projects"
+          title={isDirty ? "Simpan perubahan (Ctrl+S)" : "Simpan atau muat rangkaian (Ctrl+S)"}
           onClick={onOpenProjects}
         >
-          Simpan
+          {isDirty ? <span className="btn-dirty-dot" aria-hidden="true" /> : null}
+          <span>Simpan</span>
         </button>
         <button
           className="btn btn-ghost btn-sm"
@@ -378,6 +438,17 @@ export function TopBar({
         <button
           className="btn btn-secondary btn-sm"
           type="button"
+          id="btn-shortcuts"
+          title="Panduan pintasan papan (?)"
+          aria-label="Panduan pintasan papan"
+          onClick={onOpenShortcuts}
+        >
+          ?
+        </button>
+
+        <button
+          className="btn btn-secondary btn-sm"
+          type="button"
           data-theme-toggle
           aria-pressed={isLight}
           aria-label={isLight ? "Aktifkan tema gelap" : "Aktifkan tema terang"}
@@ -390,16 +461,16 @@ export function TopBar({
           className="btn btn-secondary btn-sm"
           type="button"
           data-auth-trigger
-          aria-label={user ? `Akun ${displayName}` : "Masuk atau daftar akun"}
+          aria-label={user ? `Akun ${displayName}` : "Mode Tamu — Masuk atau daftar akun"}
           onClick={onOpenAuthModal}
         >
-          {user ? (
+          {isAuthenticated && user ? (
             <>
               <span className="user-dot" aria-hidden="true" />
               <span>{displayName}</span>
             </>
           ) : (
-            "Masuk"
+            "Tamu · Masuk"
           )}
         </button>
 

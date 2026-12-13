@@ -7,6 +7,7 @@ import {
 } from "../../engine/electronicSolver";
 import { WIRE_COLORS } from "../../engine/subcircuit";
 import { getDef } from "../../engine/symbols";
+import { FormulaCard, TheveninFormulaNote } from "./FormulaCard";
 import type {
   CircuitComponent,
   CircuitMode,
@@ -1371,6 +1372,13 @@ export function InspectorPanel({
                   )}
                 </dl>
 
+                <FormulaCard
+                  activeMode={activeMode}
+                  comp={selectedComp}
+                  elecState={st ?? undefined}
+                  components={components}
+                />
+
                 <div className="inspector-actions">
                   <button
                     className="btn btn-secondary btn-sm"
@@ -1475,6 +1483,7 @@ export function InspectorPanel({
                       >
                         Reset Probe
                       </button>
+                      <TheveninFormulaNote res={theveninResult} />
                     </>
                   ) : (
                     <p className="palette-hint">

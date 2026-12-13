@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { analyzeBooleanOutputs, generateTruthTable } from "../../engine/logicSolver";
+import { synthesizeLogicFromExpression } from "../../engine/logicSynthesizer";
 import type { CircuitComponent, Wire } from "../../types/circuit";
 
 interface TruthTableModalProps {
@@ -7,6 +8,7 @@ interface TruthTableModalProps {
   components: CircuitComponent[];
   wires: Wire[];
   onApplyInputs: (inputStates: Array<{ id: string; value: 0 | 1 }>) => void;
+  onSynthesizeCircuit: (components: CircuitComponent[], wires: Wire[], label: string) => void;
   onClose: () => void;
 }
 
@@ -15,12 +17,14 @@ export function TruthTableModal({
   components,
   wires,
   onApplyInputs,
+  onSynthesizeCircuit,
   onClose,
 }: TruthTableModalProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
-  const [tab, setTab] = useState<"table" | "kmap">("table");
+  const [tab, setTab] = useState<"table" | "kmap" | "synth">("table");
   const [selectedOutIdx, setSelectedOutIdx] = useState(0);
   const [copied, setCopied] = useState(false);
+  const [exprInput, setExprInput] = useState("A'B + AB'");
 
   const table = useMemo(
     () => (open ? generateTruthTable(components, wires) : null),
@@ -30,6 +34,11 @@ export function TruthTableModal({
   const booleanInfo = useMemo(
     () => (open && tab === "kmap" ? analyzeBooleanOutputs(components, wires) : null),
     [open, tab, components, wires]
+  );
+
+  const synthPreview = useMemo(
+    () => (open && tab === "synth" ? synthesizeLogicFromExpression(exprInput) : null),
+    [open, tab, exprInput]
   );
 
   useEffect(() => {
@@ -98,6 +107,15 @@ export function TruthTableModal({
             onClick={() => setTab("kmap")}
           >
             Peta Karnaugh &amp; Boolean
+          </button>
+          <button
+            type="button"
+            role="tab"
+            id="tab-synth-expr"
+            aria-selected={tab === "synth"}
+            onClick={() => setTab("synth")}
+          >
+            Sintesis Gerbang
           </button>
         </div>
 
@@ -181,82 +199,178 @@ export function TruthTableModal({
               </div>
             </>
           )
-        ) : !booleanInfo || booleanInfo.tooManyVars ? (
-          <p className="palette-hint">
-            Peta Karnaugh dan penyederhanaan Boolean mendukung 1 hingga 4 variabel input.
-          </p>
-        ) : booleanInfo.outputs.length === 0 ? (
-          <p className="palette-hint">
-            Tambahkan minimal satu input (1–4 buah) dan output Lampu / Probe untuk melihat K-Map
-            dan persamaan Boolean.
-          </p>
+        ) : tab === "kmap" ? (
+          !booleanInfo || booleanInfo.tooManyVars ? (
+            <p className="palette-hint">
+              Peta Karnaugh dan penyederhanaan Boolean mendukung 1 hingga 4 variabel input.
+            </p>
+          ) : booleanInfo.outputs.length === 0 ? (
+            <p className="palette-hint">
+              Tambahkan minimal satu input (1–4 buah) dan output Lampu / Probe untuk melihat K-Map
+              dan persamaan Boolean.
+            </p>
+          ) : (
+            <>
+              <div className="sop-list">
+                {booleanInfo.outputs.map((out, idx) => (
+                  <button
+                    key={out.outputId}
+                    type="button"
+                    className={`sop-card${idx === selectedOutIdx ? " is-active" : ""}`}
+                    onClick={() => setSelectedOutIdx(idx)}
+                  >
+                    <span className="sop-lbl">{out.outputLabel} =</span>
+                    <code className="sop-eq mono">{out.expression}</code>
+                  </button>
+                ))}
+              </div>
+
+              {activeBool && activeBool.expression !== "0" && activeBool.expression !== "1" ? (
+                <div className="modal-actions" style={{ justifyContent: "flex-start" }}>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => {
+                      const res = synthesizeLogicFromExpression(activeBool.expression);
+                      if (res.ok) {
+                        onSynthesizeCircuit(res.components, res.wires, res.normalizedExpr);
+                        onClose();
+                      }
+                    }}
+                  >
+                    Bangun Rangkaian dari SOP Ini
+                  </button>
+                </div>
+              ) : null}
+
+              {activeBool?.kmap ? (
+                <div className="kmap-wrap">
+                  <p className="palette-hint">
+                    Peta Karnaugh untuk <strong>{activeBool.outputLabel}</strong> (klik sel untuk uji di
+                    kanvas):
+                  </p>
+                  <table className="kmap-table">
+                    <thead>
+                      <tr>
+                        <th className="kmap-corner mono">
+                          {activeBool.kmap.rowVarLabel} \ {activeBool.kmap.colVarLabel}
+                        </th>
+                        {activeBool.kmap.colHeaders.map((ch) => (
+                          <th key={ch} className="mono">
+                            {ch}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {activeBool.kmap.rowHeaders.map((rh, rIdx) => (
+                        <tr key={rh}>
+                          <th className="mono">{rh}</th>
+                          {activeBool.kmap!.cells[rIdx].map((cell) => (
+                            <td
+                              key={cell.rowIndex}
+                              className={`mono${cell.value === "1" ? " kmap-cell-1" : ""}${cell.matchesCurrent ? " kmap-cell-active" : ""}`}
+                              onClick={() =>
+                                onApplyInputs(
+                                  booleanInfo.inputCols.map((col, i) => ({
+                                    id: col.id,
+                                    value: cell.inputs[i],
+                                  }))
+                                )
+                              }
+                            >
+                              {cell.value}
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <p className="palette-hint">
+                  Persamaan 1-variabel ditampilkan di atas; gunakan 2–4 input untuk membentuk matriks
+                  K-Map.
+                </p>
+              )}
+            </>
+          )
         ) : (
-          <>
-            <div className="sop-list">
-              {booleanInfo.outputs.map((out, idx) => (
+          <div className="synth-panel">
+            <div className="field">
+              <label htmlFor="synth-expr-input">Ekspresi Boolean (maks 5 variabel)</label>
+              <input
+                id="synth-expr-input"
+                className="input mono"
+                type="text"
+                placeholder="Contoh: A*B + !C atau A'B + AB'"
+                value={exprInput}
+                onChange={(e) => setExprInput(e.target.value)}
+              />
+            </div>
+
+            <div className="synth-chips" aria-label="Contoh ekspresi cepat">
+              {[
+                { label: "XOR (A'B + AB')", expr: "A'B + AB'" },
+                { label: "Majority (AB + BC + AC)", expr: "A*B + B*C + A*C" },
+                { label: "Mux/Enable (A + B)·C'", expr: "(A + B) * !C" },
+              ].map((ex) => (
                 <button
-                  key={out.outputId}
+                  key={ex.expr}
                   type="button"
-                  className={`sop-card${idx === selectedOutIdx ? " is-active" : ""}`}
-                  onClick={() => setSelectedOutIdx(idx)}
+                  className="ld-quick-chip"
+                  onClick={() => setExprInput(ex.expr)}
                 >
-                  <span className="sop-lbl">{out.outputLabel} =</span>
-                  <code className="sop-eq mono">{out.expression}</code>
+                  {ex.label}
                 </button>
               ))}
             </div>
 
-            {activeBool?.kmap ? (
-              <div className="kmap-wrap">
-                <p className="palette-hint">
-                  Peta Karnaugh untuk <strong>{activeBool.outputLabel}</strong> (klik sel untuk uji di
-                  kanvas):
+            <p className="palette-hint">
+              Operator didukung: <code>+</code> / <code>OR</code>, <code>*</code> / <code>·</code> /{" "}
+              <code>AND</code> (atau tempel langsung <code>AB</code>), <code>^</code> / <code>XOR</code>,{" "}
+              <code>!</code> / <code>'</code> (NOT), dan tanda kurung.
+            </p>
+
+            {synthPreview ? (
+              synthPreview.ok ? (
+                <div className="synth-preview-ok">
+                  <div>
+                    <strong>Bentuk terstruktur:</strong>{" "}
+                    <code className="mono">{synthPreview.normalizedExpr}</code>
+                  </div>
+                  <div className="palette-hint">
+                    Input: {synthPreview.variables.length > 0 ? synthPreview.variables.join(", ") : "Konstanta"} ·{" "}
+                    {synthPreview.components.length} komponen · {synthPreview.wires.length} kabel
+                  </div>
+                </div>
+              ) : (
+                <p className="form-error" role="alert">
+                  {synthPreview.error}
                 </p>
-                <table className="kmap-table">
-                  <thead>
-                    <tr>
-                      <th className="kmap-corner mono">
-                        {activeBool.kmap.rowVarLabel} \ {activeBool.kmap.colVarLabel}
-                      </th>
-                      {activeBool.kmap.colHeaders.map((ch) => (
-                        <th key={ch} className="mono">
-                          {ch}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {activeBool.kmap.rowHeaders.map((rh, rIdx) => (
-                      <tr key={rh}>
-                        <th className="mono">{rh}</th>
-                        {activeBool.kmap!.cells[rIdx].map((cell) => (
-                          <td
-                            key={cell.rowIndex}
-                            className={`mono${cell.value === "1" ? " kmap-cell-1" : ""}${cell.matchesCurrent ? " kmap-cell-active" : ""}`}
-                            onClick={() =>
-                              onApplyInputs(
-                                booleanInfo.inputCols.map((col, i) => ({
-                                  id: col.id,
-                                  value: cell.inputs[i],
-                                }))
-                              )
-                            }
-                          >
-                            {cell.value}
-                          </td>
-                        ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : (
-              <p className="palette-hint">
-                Persamaan 1-variabel ditampilkan di atas; gunakan 2–4 input untuk membentuk matriks
-                K-Map.
-              </p>
-            )}
-          </>
+              )
+            ) : null}
+
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={!synthPreview || !synthPreview.ok}
+                onClick={() => {
+                  if (synthPreview && synthPreview.ok) {
+                    onSynthesizeCircuit(
+                      synthPreview.components,
+                      synthPreview.wires,
+                      synthPreview.normalizedExpr
+                    );
+                    onClose();
+                  }
+                }}
+              >
+                Bangun Rangkaian di Kanvas
+              </button>
+            </div>
+          </div>
         )}
       </div>
     </dialog>

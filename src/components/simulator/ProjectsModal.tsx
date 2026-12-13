@@ -6,9 +6,12 @@ import type { CircuitComponent, CircuitMode, SavedCircuit, Wire } from "../../ty
 interface ProjectsModalProps {
   open: boolean;
   activeMode: CircuitMode;
+  activeProjectId: string | null;
+  activeProjectName: string | null;
   components: CircuitComponent[];
   wires: Wire[];
   onLoadCircuit: (item: SavedCircuit) => void;
+  onSavedProject: (saved: SavedCircuit) => void;
   onStatus: (msg: string) => void;
   onClose: () => void;
 }
@@ -16,9 +19,12 @@ interface ProjectsModalProps {
 export function ProjectsModal({
   open,
   activeMode,
+  activeProjectId,
+  activeProjectName,
   components,
   wires,
   onLoadCircuit,
+  onSavedProject,
   onStatus,
   onClose,
 }: ProjectsModalProps) {
@@ -53,14 +59,14 @@ export function ProjectsModal({
     const dialog = dialogRef.current;
     if (!dialog) return;
     if (open) {
-      setName("");
+      setName(activeProjectName || "");
       setError("");
       if (!dialog.open) dialog.showModal();
       void refreshList();
     } else if (dialog.open) {
       dialog.close();
     }
-  }, [open, refreshList]);
+  }, [open, activeProjectName, refreshList]);
 
   useEffect(() => {
     if (!user && open) {
@@ -68,27 +74,36 @@ export function ProjectsModal({
     }
   }, [user, open, onClose]);
 
-  async function handleSave(event: FormEvent) {
-    event.preventDefault();
+  async function saveWithMode(overwriteActive: boolean) {
     const cleanName = name.trim();
     if (!cleanName || !user) return;
     setError("");
     setSaving(true);
     try {
-      await saveCircuit(user, {
+      const saved = await saveCircuit(user, {
+        id: overwriteActive && activeProjectId ? activeProjectId : undefined,
         name: cleanName,
         mode: activeMode,
         components: structuredClone(components),
         wires: structuredClone(wires),
       });
-      setName("");
+      onSavedProject(saved);
       await refreshList();
-      onStatus("Rangkaian disimpan ke cloud: " + cleanName);
+      onStatus(
+        overwriteActive && activeProjectId
+          ? "Proyek aktif diperbarui di cloud: " + saved.name
+          : "Rangkaian disimpan ke cloud: " + saved.name
+      );
     } catch (err) {
       setError((err as Error)?.message || "Gagal menyimpan rangkaian ke cloud.");
     } finally {
       setSaving(false);
     }
+  }
+
+  function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    void saveWithMode(Boolean(activeProjectId));
   }
 
   async function handleDelete(id: string) {
@@ -124,7 +139,7 @@ export function ProjectsModal({
         </button>
       </div>
       <div className="modal-body">
-        <form id="save-circuit-form" className="modal-body" style={{ padding: 0 }} onSubmit={handleSave}>
+        <form id="save-circuit-form" className="modal-body" style={{ padding: 0 }} onSubmit={handleSubmit}>
           <div className="field">
             <label htmlFor="save-circuit-name">Nama Rangkaian</label>
             <input
@@ -141,14 +156,35 @@ export function ProjectsModal({
             {error}
           </p>
           <div className="modal-actions">
-            <button
-              className="btn btn-primary"
-              type="submit"
-              id="btn-save-circuit-submit"
-              disabled={saving}
-            >
-              {saving ? "Menyimpan..." : "Simpan ke Akun Cloud"}
-            </button>
+            {activeProjectId ? (
+              <>
+                <button
+                  className="btn btn-secondary"
+                  type="button"
+                  disabled={saving || !name.trim()}
+                  onClick={() => void saveWithMode(false)}
+                >
+                  Simpan sebagai Baru
+                </button>
+                <button
+                  className="btn btn-primary"
+                  type="submit"
+                  id="btn-save-circuit-submit"
+                  disabled={saving || !name.trim()}
+                >
+                  {saving ? "Menyimpan..." : "Perbarui Proyek Aktif"}
+                </button>
+              </>
+            ) : (
+              <button
+                className="btn btn-primary"
+                type="submit"
+                id="btn-save-circuit-submit"
+                disabled={saving || !name.trim()}
+              >
+                {saving ? "Menyimpan..." : "Simpan ke Akun Cloud"}
+              </button>
+            )}
           </div>
         </form>
 
@@ -162,10 +198,14 @@ export function ProjectsModal({
             ) : (
               items.map((item) => {
                 const count = Array.isArray(item.components) ? item.components.length : 0;
+                const isActive = activeProjectId === item.id;
                 return (
-                  <div key={item.id} className="saved-item">
+                  <div key={item.id} className={`saved-item${isActive ? " is-active" : ""}`}>
                     <div>
-                      <strong>{item.name}</strong>
+                      <strong>
+                        {item.name}
+                        {isActive ? <span className="saved-active-badge">Aktif</span> : null}
+                      </strong>
                       <div className="saved-item-meta">
                         {item.mode === "logic" ? "Logic" : "Electronic"} ·{" "}
                         {item.ownerName || "Cloud"} · {count} komponen

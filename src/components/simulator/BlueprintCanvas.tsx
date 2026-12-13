@@ -1,4 +1,13 @@
-import { useEffect, type MutableRefObject, type PointerEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type DragEvent,
+  type MutableRefObject,
+  type PointerEvent,
+  type ReactNode,
+} from "react";
 import {
   computeFlowMetrics,
   computeLdrResistance,
@@ -46,6 +55,18 @@ interface BlueprintCanvasProps {
   onPointerMove: (event: PointerEvent<SVGSVGElement>) => void;
   onPointerUp: (event: PointerEvent<SVGSVGElement>) => void;
   onWheelZoom: (clientX: number, clientY: number, deltaY: number) => void;
+  onPinchZoom: (
+    clientX: number,
+    clientY: number,
+    scaleRatio: number,
+    panDx: number,
+    panDy: number
+  ) => void;
+  onDropComponent: (
+    payload: { kind: "builtin"; type: string } | { kind: "subcircuit"; id: string },
+    clientX: number,
+    clientY: number
+  ) => void;
   onToggleProbeMode: () => void;
   onClearProbe: () => void;
   isPanning: boolean;
@@ -210,11 +231,17 @@ export function BlueprintCanvas({
   onPointerMove,
   onPointerUp,
   onWheelZoom,
+  onPinchZoom,
+  onDropComponent,
   onToggleProbeMode,
   onClearProbe,
   isPanning,
   children,
 }: BlueprintCanvasProps) {
+  const [hoveredNet, setHoveredNet] = useState<string | null>(null);
+  const activeTouchesRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const lastPinchRef = useRef<{ dist: number; cx: number; cy: number } | null>(null);
+
   useEffect(() => {
     const svg = svgRef.current;
     if (!svg) return;
@@ -230,6 +257,121 @@ export function BlueprintCanvas({
   const multiSet = new Set(multiSelection);
   const LANE_OFFSETS = [0, 10, -10, 20, -20];
   const trunkBuckets = new Map<string, number>();
+
+  // Union-find jaringan pin & net-label untuk highlight satu node/net saat hover
+  const { wireNetMap, netLabelNetMap } = useMemo(() => {
+    const parent = new Map<string, string>();
+    const find = (k: string): string => {
+      if (!parent.has(k)) parent.set(k, k);
+      let r = k;
+      while (parent.get(r) !== r) r = parent.get(r)!;
+      let cur = k;
+      while (cur !== r) {
+        const nxt = parent.get(cur)!;
+        parent.set(cur, r);
+        cur = nxt;
+      }
+      return r;
+    };
+    const unite = (a: string, b: string) => {
+      const ra = find(a);
+      const rb = find(b);
+      if (ra !== rb) parent.set(rb, ra);
+    };
+
+    for (const w of wires) {
+      unite(`${w.fromComp}:${w.fromPin}`, `${w.toComp}:${w.toPin}`);
+    }
+    const labelGroups = new Map<string, string>();
+    for (const c of components) {
+      if (c.type !== "net-label") continue;
+      const name = (c.props?.netName || c.label || "VCC").trim().toUpperCase();
+      if (!name) continue;
+      const pinKey = `${c.id}:pin`;
+      const prev = labelGroups.get(name);
+      if (prev) unite(prev, pinKey);
+      else labelGroups.set(name, pinKey);
+    }
+
+    const wMap = new Map<string, string>();
+    for (const w of wires) {
+      wMap.set(w.id, find(`${w.fromComp}:${w.fromPin}`));
+    }
+    const nlMap = new Map<string, string>();
+    for (const c of components) {
+      if (c.type === "net-label") {
+        nlMap.set(c.id, find(`${c.id}:pin`));
+      }
+    }
+    return { wireNetMap: wMap, netLabelNetMap: nlMap };
+  }, [components, wires]);
+
+  function handleCanvasPointerDown(event: PointerEvent<SVGSVGElement>) {
+    if (event.pointerType === "touch") {
+      activeTouchesRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (activeTouchesRef.current.size === 2) {
+        const pts = [...activeTouchesRef.current.values()];
+        const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        const cx = (pts[0].x + pts[1].x) / 2;
+        const cy = (pts[0].y + pts[1].y) / 2;
+        lastPinchRef.current = { dist, cx, cy };
+        return;
+      }
+    }
+    onPointerDown(event);
+  }
+
+  function handleCanvasPointerMove(event: PointerEvent<SVGSVGElement>) {
+    if (event.pointerType === "touch" && activeTouchesRef.current.has(event.pointerId)) {
+      activeTouchesRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (activeTouchesRef.current.size === 2) {
+        const pts = [...activeTouchesRef.current.values()];
+        const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        const cx = (pts[0].x + pts[1].x) / 2;
+        const cy = (pts[0].y + pts[1].y) / 2;
+        const prev = lastPinchRef.current;
+        if (prev && prev.dist > 10 && dist > 10) {
+          onPinchZoom(cx, cy, dist / prev.dist, cx - prev.cx, cy - prev.cy);
+        }
+        lastPinchRef.current = { dist, cx, cy };
+        return;
+      }
+    }
+    onPointerMove(event);
+  }
+
+  function handleCanvasPointerUp(event: PointerEvent<SVGSVGElement>) {
+    if (event.pointerType === "touch") {
+      activeTouchesRef.current.delete(event.pointerId);
+      if (activeTouchesRef.current.size < 2) {
+        lastPinchRef.current = null;
+      }
+    }
+    onPointerUp(event);
+  }
+
+  function handleStageDragOver(event: DragEvent<HTMLElement>) {
+    if (event.dataTransfer.types.includes("application/x-elecircuits-comp")) {
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "copy";
+    }
+  }
+
+  function handleStageDrop(event: DragEvent<HTMLElement>) {
+    const raw = event.dataTransfer.getData("application/x-elecircuits-comp");
+    if (!raw) return;
+    event.preventDefault();
+    try {
+      const parsed = JSON.parse(raw) as
+        | { kind: "builtin"; type: string }
+        | { kind: "subcircuit"; id: string };
+      if (parsed && (parsed.kind === "builtin" || parsed.kind === "subcircuit")) {
+        onDropComponent(parsed, event.clientX, event.clientY);
+      }
+    } catch {
+      // Ignore invalid drop payload
+    }
+  }
 
   const nodeBadges: Array<{ key: string; x: number; y: number; label: string }> = [];
   if (activeMode === "electronic" && showNodeVoltages && elecEval) {
@@ -280,7 +422,12 @@ export function BlueprintCanvas({
   }
 
   return (
-    <section className="canvas-stage" aria-label="Papan rangkaian blueprint">
+    <section
+      className="canvas-stage"
+      aria-label="Papan rangkaian blueprint"
+      onDragOver={handleStageDragOver}
+      onDrop={handleStageDrop}
+    >
       <div className="canvas-viewport">
         <div id="sim-warning" className="canvas-warning" role="alert" hidden={warnings.length === 0}>
           {warnings[0] || ""}
@@ -318,12 +465,13 @@ export function BlueprintCanvas({
           ref={svgRef}
         id="blueprint-svg"
         className={`${pendingPin ? "is-wiring " : ""}${probeMode ? "is-probing " : ""}${isPanning ? "is-panning" : ""}`.trim()}
+        style={{ touchAction: "none" }}
         tabIndex={0}
         aria-label="Kanvas blueprint rangkaian"
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        onPointerCancel={onPointerUp}
+        onPointerDown={handleCanvasPointerDown}
+        onPointerMove={handleCanvasPointerMove}
+        onPointerUp={handleCanvasPointerUp}
+        onPointerCancel={handleCanvasPointerUp}
       >
         <defs>
           <pattern id="grid-minor" width="20" height="20" patternUnits="userSpaceOnUse">
@@ -395,13 +543,21 @@ export function BlueprintCanvas({
                 showFlow = val === 1;
               }
 
+              const wireNet = wireNetMap.get(wire.id) ?? null;
+              const isNetHighlighted = Boolean(hoveredNet && wireNet === hoveredNet);
+
               return (
                 <g
                   key={wire.id}
                   className={`wire-group${activeMode === "electronic" && electronFlow ? " is-electron" : ""}`}
                   data-wire-id={wire.id}
                   data-selected={isSelected ? "true" : undefined}
+                  data-net-highlight={isNetHighlighted ? "true" : undefined}
                   data-logic={logicAttr}
+                  onPointerEnter={() => {
+                    if (wireNet) setHoveredNet(wireNet);
+                  }}
+                  onPointerLeave={() => setHoveredNet(null)}
                 >
                   <path d={d} className="wire-hit" />
                   <path
@@ -541,6 +697,8 @@ export function BlueprintCanvas({
               const boxW = comp.type === "subcircuit" ? 124 : 92;
               const boxX = comp.type === "subcircuit" ? -62 : -46;
               const isOverheat = Boolean(elecState?.overpower || elecState?.overcurrent);
+              const netLabelNet = comp.type === "net-label" ? netLabelNetMap.get(comp.id) ?? null : null;
+              const isNetCompHighlighted = Boolean(hoveredNet && netLabelNet === hoveredNet);
 
               return (
                 <g
@@ -548,7 +706,14 @@ export function BlueprintCanvas({
                   className={`bp-comp${isSelected ? " is-selected" : ""}${elecState?.overcurrent ? " is-overcurrent" : ""}${elecState?.overpower ? " is-overpower" : ""}`}
                   transform={`translate(${comp.x} ${comp.y})`}
                   data-comp-id={comp.id}
+                  data-net-highlight={isNetCompHighlighted ? "true" : undefined}
                   data-logic={logicAttr}
+                  onPointerEnter={() => {
+                    if (netLabelNet) setHoveredNet(netLabelNet);
+                  }}
+                  onPointerLeave={() => {
+                    if (netLabelNet) setHoveredNet(null);
+                  }}
                 >
                   {!isNoteBox ? (
                     <rect className="bp-comp-box" x={boxX} y={boxY} width={boxW} height={boxH} rx="6" />
@@ -719,7 +884,7 @@ export function BlueprintCanvas({
         </svg>
 
         <div className="canvas-shortcuts" aria-hidden="true">
-          Geser: Seret kosong · Shift+Seret: Kotak Pilih · R: Putar · Del: Hapus · Ctrl+Z/Y · Ctrl+C/V
+          Geser: Seret kosong · Shift+Seret: Kotak Pilih · R: Putar · Del: Hapus · Ctrl+S: Simpan · /: Cari · ?: Pintasan
         </div>
       </div>
       {children}

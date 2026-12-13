@@ -19,13 +19,7 @@ export function LandingPage() {
   }, []);
 
   function openProtected(path: string) {
-    if (user) {
-      navigate(path);
-      return;
-    }
-    setPendingPath(path);
-    setModalContext("Silakan masuk atau daftar akun terlebih dahulu sebelum membuka papan simulasi.");
-    setModalOpen(true);
+    navigate(path);
   }
 
   function handleProtectedClick(path: string) {
@@ -100,8 +94,8 @@ export function LandingPage() {
               <div>
                 <h2 id="modes-title">Dua Mode Papan &amp; Template Cepat</h2>
                 <p>
-                  Pilih ruang kerja Electronic Circuit atau Logic Circuit, lalu langsung coba
-                  template praktikum setelah masuk akun.
+                  Pilih ruang kerja Electronic Circuit atau Logic Circuit. Bisa dicoba langsung dalam
+                  Mode Tamu, atau masuk akun gratis untuk membuka semua komponen &amp; simpan cloud.
                 </p>
               </div>
               <a

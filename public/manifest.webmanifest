@@ -1,0 +1,18 @@
+{
+  "name": "EleCircuits — Blueprint Circuit Lab",
+  "short_name": "EleCircuits",
+  "description": "Laboratorium skematik dan simulator rangkaian elektronika & logika digital untuk Teknik Elektro.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0d0f12",
+  "theme_color": "#0d0f12",
+  "lang": "id",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

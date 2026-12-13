@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type MouseEvent, type MutableRefObject } from "react";
 import { computeBodeAnalysis, computeDcSweep, formatSI } from "../../engine/electronicSolver";
 import type {
   CircuitComponent,
@@ -16,6 +16,8 @@ interface OscilloscopePanelProps {
   components: CircuitComponent[];
   wires: Wire[];
   selectedCompId: string | null;
+  ch2CompId: string;
+  onChangeCh2CompId: (id: string) => void;
   elecSamplesRef: MutableRefObject<ElectronicScopeSample[]>;
   logicSamplesRef: MutableRefObject<LogicScopeSample[]>;
   onToggleFreeze: () => void;
@@ -31,6 +33,8 @@ export function OscilloscopePanel({
   components,
   wires,
   selectedCompId,
+  ch2CompId,
+  onChangeCh2CompId,
   elecSamplesRef,
   logicSamplesRef,
   onToggleFreeze,
@@ -41,8 +45,29 @@ export function OscilloscopePanel({
   const [sweepSourceId, setSweepSourceId] = useState<string>("");
   const [sweepMin, setSweepMin] = useState<string>("");
   const [sweepMax, setSweepMax] = useState<string>("");
+  const [showCurrentTrace, setShowCurrentTrace] = useState<boolean>(true);
+  const [cursorMode, setCursorMode] = useState<boolean>(false);
+  const [cursors, setCursors] = useState<{ a: number | null; b: number | null }>({
+    a: null,
+    b: null,
+  });
+  const cursorStepRef = useRef<"a" | "b">("a");
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const statsRef = useRef<HTMLSpanElement | null>(null);
+  const cursorReadoutRef = useRef<HTMLDivElement | null>(null);
+
+  const ch2Candidates = useMemo(
+    () =>
+      components.filter(
+        (c) => c.type !== "ground" && c.type !== "note" && c.type !== "net-label"
+      ),
+    [components]
+  );
+
+  const ch2Comp = useMemo(
+    () => (ch2CompId ? components.find((c) => c.id === ch2CompId) ?? null : null),
+    [ch2CompId, components]
+  );
 
   const sweepableSources = useMemo(
     () =>
@@ -349,12 +374,25 @@ export function OscilloscopePanel({
 
           if (activeMode === "electronic") {
             const samples = elecSamplesRef.current;
+            const hasCh2 = Boolean(ch2CompId);
             if (samples.length > 1) {
               let maxV = 1;
               let maxI = 0.01;
+              let vMinS = Infinity;
+              let vMaxS = -Infinity;
+              let vSqSum = 0;
+              let vSum = 0;
+
               for (const s of samples) {
                 if (Math.abs(s.v) > maxV) maxV = Math.abs(s.v);
+                if (hasCh2 && s.v2 !== undefined && Math.abs(s.v2) > maxV) {
+                  maxV = Math.abs(s.v2);
+                }
                 if (Math.abs(s.i) > maxI) maxI = Math.abs(s.i);
+                if (s.v < vMinS) vMinS = s.v;
+                if (s.v > vMaxS) vMaxS = s.v;
+                vSqSum += s.v * s.v;
+                vSum += s.v;
               }
               maxV = Math.ceil(maxV * 1.15);
               maxI = maxI * 1.2;
@@ -369,7 +407,7 @@ export function OscilloscopePanel({
               ctx.stroke();
               ctx.setLineDash([]);
 
-              // Voltage trace (amber)
+              // CH1 Voltage trace (amber)
               ctx.strokeStyle = "#f59e0b";
               ctx.lineWidth = 2;
               ctx.beginPath();
@@ -381,21 +419,89 @@ export function OscilloscopePanel({
               });
               ctx.stroke();
 
+              // CH2 Voltage trace (emerald)
+              if (hasCh2) {
+                ctx.strokeStyle = "#34d399";
+                ctx.lineWidth = 1.9;
+                ctx.beginPath();
+                let started = false;
+                samples.forEach((s, idx) => {
+                  if (s.v2 === undefined) return;
+                  const x = (idx / Math.max(1, samples.length - 1)) * cssW;
+                  const y = midY - (s.v2 / maxV) * (cssH * 0.42);
+                  if (!started) {
+                    ctx.moveTo(x, y);
+                    started = true;
+                  } else {
+                    ctx.lineTo(x, y);
+                  }
+                });
+                ctx.stroke();
+              }
+
               // Current trace (cyan)
-              ctx.strokeStyle = "#38bdf8";
-              ctx.lineWidth = 1.8;
-              ctx.beginPath();
-              samples.forEach((s, idx) => {
-                const x = (idx / Math.max(1, samples.length - 1)) * cssW;
-                const y = midY - (s.i / maxI) * (cssH * 0.4);
-                if (idx === 0) ctx.moveTo(x, y);
-                else ctx.lineTo(x, y);
-              });
-              ctx.stroke();
+              if (showCurrentTrace) {
+                ctx.strokeStyle = "#38bdf8";
+                ctx.lineWidth = 1.6;
+                ctx.beginPath();
+                samples.forEach((s, idx) => {
+                  const x = (idx / Math.max(1, samples.length - 1)) * cssW;
+                  const y = midY - (s.i / maxI) * (cssH * 0.4);
+                  if (idx === 0) ctx.moveTo(x, y);
+                  else ctx.lineTo(x, y);
+                });
+                ctx.stroke();
+              }
+
+              // Cursors A / B
+              if (cursorMode && (cursors.a !== null || cursors.b !== null)) {
+                ctx.font = '700 10px "JetBrains Mono", monospace';
+                for (const [tag, normX, color] of [
+                  ["A", cursors.a, "#f4f4f5"],
+                  ["B", cursors.b, "#38bdf8"],
+                ] as const) {
+                  if (normX === null) continue;
+                  const cx = normX * cssW;
+                  ctx.strokeStyle = color;
+                  ctx.lineWidth = 1.2;
+                  ctx.setLineDash([4, 3]);
+                  ctx.beginPath();
+                  ctx.moveTo(cx, 0);
+                  ctx.lineTo(cx, cssH);
+                  ctx.stroke();
+                  ctx.setLineDash([]);
+                  ctx.fillStyle = color;
+                  ctx.fillText(tag, Math.min(cssW - 12, cx + 4), 12);
+                }
+              }
 
               const latest = samples[samples.length - 1];
+              const vpp = vMaxS - vMinS;
+              const vrms = Math.sqrt(vSqSum / samples.length);
+              const vavg = vSum / samples.length;
               if (statsRef.current) {
-                statsRef.current.textContent = `V: ${formatSI(latest.v, "V")} · I: ${formatSI(latest.i, "A")}`;
+                const ch2Part =
+                  hasCh2 && latest.v2 !== undefined ? ` · CH2 ${formatSI(latest.v2, "V")}` : "";
+                statsRef.current.textContent = `V ${formatSI(latest.v, "V")} (Vpp ${formatSI(vpp, "V")} · Vrms ${formatSI(vrms, "V")} · Avg ${formatSI(vavg, "V")}) · I ${formatSI(latest.i, "A")}${ch2Part}`;
+              }
+
+              if (cursorReadoutRef.current) {
+                if (cursorMode && cursors.a !== null && cursors.b !== null) {
+                  const idxA = Math.min(samples.length - 1, Math.max(0, Math.round(cursors.a * (samples.length - 1))));
+                  const idxB = Math.min(samples.length - 1, Math.max(0, Math.round(cursors.b * (samples.length - 1))));
+                  const sA = samples[idxA];
+                  const sB = samples[idxB];
+                  const dtC = Math.abs(sB.t - sA.t);
+                  const dv1 = sB.v - sA.v;
+                  const freqC = dtC > 1e-4 ? ` (f=${formatSI(1 / dtC, "Hz")})` : "";
+                  const dv2 =
+                    hasCh2 && sA.v2 !== undefined && sB.v2 !== undefined
+                      ? ` · ΔV2=${formatSI(sB.v2 - sA.v2, "V")}`
+                      : "";
+                  cursorReadoutRef.current.textContent = `Cursor A→B: Δt=${dtC.toFixed(3)} s${freqC} · ΔV1=${formatSI(dv1, "V")}${dv2}`;
+                } else if (cursorMode) {
+                  cursorReadoutRef.current.textContent = "Klik pada grafik untuk menaruh Cursor A lalu Cursor B.";
+                }
               }
             } else if (statsRef.current) {
               statsRef.current.textContent = "Menunggu sampel...";
@@ -451,12 +557,39 @@ export function OscilloscopePanel({
 
     rafId = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(rafId);
-  }, [open, activeMode, scopeTab, bodeData, sweepData, elecSamplesRef, logicSamplesRef]);
+  }, [
+    open,
+    activeMode,
+    scopeTab,
+    bodeData,
+    sweepData,
+    ch2CompId,
+    showCurrentTrace,
+    cursorMode,
+    cursors,
+    elecSamplesRef,
+    logicSamplesRef,
+  ]);
+
+  function handleCanvasClick(event: MouseEvent<HTMLCanvasElement>) {
+    if (activeMode !== "electronic" || scopeTab !== "wave" || !cursorMode) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const normX = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+    if (cursorStepRef.current === "a") {
+      setCursors((prev) => ({ ...prev, a: normX }));
+      cursorStepRef.current = "b";
+    } else {
+      setCursors((prev) => ({ ...prev, b: normX }));
+      cursorStepRef.current = "a";
+    }
+  }
 
   if (!open) return null;
 
   const isBode = activeMode === "electronic" && scopeTab === "bode";
   const isSweep = activeMode === "electronic" && scopeTab === "sweep";
+  const isWaveElec = activeMode === "electronic" && scopeTab === "wave";
 
   return (
     <section className="scope-dock" id="oscilloscope-dock" aria-label="Panel Osiloskop">
@@ -501,11 +634,16 @@ export function OscilloscopePanel({
           {activeMode === "electronic" ? (
             <span className="scope-legend">
               <span className="scope-ch1">
-                {isBode ? "Gain (dB)" : isSweep ? "V beban (V)" : "CH1 Tegangan (V)"}
+                {isBode ? "Gain (dB)" : isSweep ? "V beban (V)" : "CH1 V"}
               </span>
-              <span className="scope-ch2">
-                {isBode ? "Fase (°)" : isSweep ? "Arus I (A)" : "CH2 Arus (I)"}
-              </span>
+              {isWaveElec && ch2Comp ? (
+                <span className="scope-ch2-v">CH2 {ch2Comp.label || ch2Comp.type}</span>
+              ) : null}
+              {!isWaveElec || showCurrentTrace ? (
+                <span className="scope-ch2">
+                  {isBode ? "Fase (°)" : isSweep ? "Arus I (A)" : "Arus I"}
+                </span>
+              ) : null}
             </span>
           ) : null}
         </div>
@@ -534,6 +672,51 @@ export function OscilloscopePanel({
           </button>
         </div>
       </div>
+      {isWaveElec ? (
+        <div className="scope-sweep-controls">
+          <label>
+            CH2:{" "}
+            <select
+              className="select scope-ch2-select"
+              value={ch2CompId}
+              aria-label="Pilih komponen untuk kanal 2 osiloskop"
+              onChange={(e) => onChangeCh2CompId(e.target.value)}
+            >
+              <option value="">Mati (1 Kanal)</option>
+              {ch2Candidates.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.label || c.type}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="scope-check-pill">
+            <input
+              type="checkbox"
+              checked={showCurrentTrace}
+              onChange={(e) => setShowCurrentTrace(e.target.checked)}
+            />
+            <span>Arus I</span>
+          </label>
+          <button
+            type="button"
+            className={`btn btn-sm ${cursorMode ? "btn-primary" : "btn-secondary"}`}
+            aria-pressed={cursorMode}
+            onClick={() => {
+              setCursorMode((v) => !v);
+              setCursors({ a: null, b: null });
+              cursorStepRef.current = "a";
+            }}
+          >
+            {cursorMode ? "Cursor A/B Aktif" : "Cursor Δt"}
+          </button>
+          {cursorMode ? (
+            <div ref={cursorReadoutRef} className="scope-cursor-bar mono">
+              Klik pada grafik untuk menaruh Cursor A lalu Cursor B.
+            </div>
+          ) : null}
+        </div>
+      ) : null}
       {isSweep ? (
         <div className="scope-sweep-controls">
           <label>
@@ -576,7 +759,11 @@ export function OscilloscopePanel({
         </div>
       ) : null}
       <div className="scope-canvas-wrap">
-        <canvas ref={canvasRef} className="scope-canvas" />
+        <canvas
+          ref={canvasRef}
+          className={`scope-canvas${cursorMode && isWaveElec ? " is-cursor" : ""}`}
+          onClick={handleCanvasClick}
+        />
       </div>
     </section>
   );

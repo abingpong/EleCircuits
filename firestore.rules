@@ -13,7 +13,7 @@ service cloud.firestore {
     //   - displayName: string (required, 1..80 chars) - User display name
     //   - nim: string (optional, 0..60 chars) - Student ID / class label
     //   - email: string (optional, 0..160 chars) - User email address (PII, owner-only)
-    //   - updatedAt: timestamp (required) - Last profile update timestamp
+    //   - updatedAt: timestamp (required, == request.time) - Last profile update timestamp
     //
     // Collection: users/{uid}/circuits
     // Document ID: {circuitId}
@@ -23,7 +23,19 @@ service cloud.firestore {
     //   - components: list (required, max 120 items) - Serialized circuit components
     //   - wires: list (required, max 300 items) - Serialized circuit wires
     //   - ownerName: string (required, 0..80 chars) - Snapshot of creator display name
-    //   - updatedAt: timestamp (required) - Last circuit update timestamp
+    //   - updatedAt: timestamp (required, == request.time) - Last circuit update timestamp
+    //
+    // Collection: users/{uid}/customICs
+    // Document ID: {icId}
+    // Fields:
+    //   - id: string (required, 1..80 chars) - Custom IC identifier
+    //   - name: string (required, 1..60 chars) - Custom IC display name
+    //   - mode: string (required, 'electronic' | 'logic') - Simulator mode
+    //   - pins: list (required, max 32 items) - Custom IC external pin definitions
+    //   - pinMap: list (required, max 32 items) - Internal pin-to-node mappings
+    //   - components: list (required, max 60 items) - Serialized internal components
+    //   - wires: list (required, max 160 items) - Serialized internal wires
+    //   - updatedAt: timestamp (required, == request.time) - Last custom IC update timestamp
     //
     // ===============================================================
 
@@ -93,7 +105,8 @@ service cloud.firestore {
         validStringLength(data, 'displayName', 1, 80) &&
         isValidOptionalString(data, 'nim', 0, 60) &&
         isValidOptionalString(data, 'email', 0, 160) &&
-        data.updatedAt is timestamp;
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
     }
 
     function isValidCircuit(data) {
@@ -105,7 +118,23 @@ service cloud.firestore {
         isValidList(data.components, 120) &&
         isValidList(data.wires, 300) &&
         validStringLength(data, 'ownerName', 0, 80) &&
-        data.updatedAt is timestamp;
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidCustomIC(data) {
+      return hasOnlyAllowedFields(['id', 'name', 'mode', 'pins', 'pinMap', 'components', 'wires', 'updatedAt']) &&
+        hasRequiredFields(['id', 'name', 'mode', 'pins', 'pinMap', 'components', 'wires', 'updatedAt']) &&
+        validStringLength(data, 'id', 1, 80) &&
+        validStringLength(data, 'name', 1, 60) &&
+        data.mode is string &&
+        data.mode in ['electronic', 'logic'] &&
+        isValidList(data.pins, 32) &&
+        isValidList(data.pinMap, 32) &&
+        isValidList(data.components, 60) &&
+        isValidList(data.wires, 160) &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
     }
 
     // ===============================================================
@@ -125,6 +154,13 @@ service cloud.firestore {
         allow create: if isOwner(uid) && uidUnchanged() && isValidCircuit(request.resource.data);
         allow update: if isOwner(uid) && uidNotModified() && isValidCircuit(request.resource.data);
         allow delete: if isOwner(uid);
+      }
+
+      // User-owned saved custom ICs subcollection
+      match /customICs/{icId} {
+        allow read, delete: if isOwner(uid);
+        allow create: if isOwner(uid) && uidUnchanged() && isValidCustomIC(request.resource.data);
+        allow update: if isOwner(uid) && uidNotModified() && isValidCustomIC(request.resource.data);
       }
     }
 

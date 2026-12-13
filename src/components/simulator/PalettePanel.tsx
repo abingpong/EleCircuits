@@ -1,4 +1,5 @@
-import { useMemo } from "react";
+import { useMemo, useState, type RefObject } from "react";
+import { getAccessCounts, isComponentUnlocked } from "../../engine/accessTier";
 import { COMPONENTS } from "../../engine/symbols";
 import type { CircuitMode, ComponentDef, SubcircuitDef } from "../../types/circuit";
 import { SymbolGraphic } from "../symbols/SymbolGraphic";
@@ -6,32 +7,55 @@ import { SymbolGraphic } from "../symbols/SymbolGraphic";
 interface PalettePanelProps {
   activeMode: CircuitMode;
   isOpen: boolean;
+  isAuthenticated: boolean;
   customICs: SubcircuitDef[];
+  searchInputRef: RefObject<HTMLInputElement | null>;
   onAddComponent: (type: string) => void;
   onAddCustomIC: (def: SubcircuitDef) => void;
   onDeleteCustomIC: (id: string) => void;
+  onRequestUnlock: (featureLabel: string) => void;
   onClose: () => void;
 }
 
 export function PalettePanel({
   activeMode,
   isOpen,
+  isAuthenticated,
   customICs,
+  searchInputRef,
   onAddComponent,
   onAddCustomIC,
   onDeleteCustomIC,
+  onRequestUnlock,
   onClose,
 }: PalettePanelProps) {
+  const [query, setQuery] = useState("");
+  const normalizedQuery = query.trim().toLowerCase();
+
+  const accessCounts = useMemo(
+    () => getAccessCounts(activeMode, isAuthenticated),
+    [activeMode, isAuthenticated]
+  );
+
   const grouped = useMemo(() => {
     const defs = Object.values(COMPONENTS[activeMode]) as ComponentDef[];
     const map = new Map<string, ComponentDef[]>();
     for (const def of defs) {
       if (def.type === "subcircuit") continue;
+      if (normalizedQuery) {
+        const hay = `${def.name} ${def.type} ${def.category} ${def.prefix}`.toLowerCase();
+        if (!hay.includes(normalizedQuery)) continue;
+      }
       if (!map.has(def.category)) map.set(def.category, []);
       map.get(def.category)!.push(def);
     }
     return [...map.entries()];
-  }, [activeMode]);
+  }, [activeMode, normalizedQuery]);
+
+  const filteredCustomICs = useMemo(() => {
+    if (!normalizedQuery) return customICs;
+    return customICs.filter((ic) => ic.name.toLowerCase().includes(normalizedQuery));
+  }, [customICs, normalizedQuery]);
 
   return (
     <aside
@@ -51,13 +75,62 @@ export function PalettePanel({
         </button>
       </div>
       <div className="panel-body">
-        <p className="palette-hint">Klik komponen untuk menaruh di atas papan blueprint.</p>
+        {!isAuthenticated ? (
+          <div className="palette-guest-banner">
+            <div>
+              <strong>Mode Tamu</strong>
+              <span>
+                {accessCounts.unlocked}/{accessCounts.total} komponen dasar
+              </span>
+            </div>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => onRequestUnlock("semua komponen lanjutan")}
+            >
+              Buka Semua
+            </button>
+          </div>
+        ) : null}
+
+        <div className="palette-search-wrap">
+          <input
+            ref={searchInputRef}
+            id="palette-search"
+            type="search"
+            className="input palette-search-input"
+            placeholder="Cari komponen… ( / )"
+            aria-label="Cari komponen di palet"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          {query ? (
+            <button
+              type="button"
+              className="palette-search-clear"
+              aria-label="Bersihkan pencarian"
+              onClick={() => setQuery("")}
+            >
+              ×
+            </button>
+          ) : null}
+        </div>
+
+        <p className="palette-hint">
+          Klik atau seret komponen ke papan blueprint.
+        </p>
+
         <div id="palette-groups">
+          {grouped.length === 0 && filteredCustomICs.length === 0 ? (
+            <p className="palette-hint">Tidak ada komponen yang cocok dengan &quot;{query}&quot;.</p>
+          ) : null}
+
           {grouped.map(([category, items]) => (
             <section key={category} className="palette-group">
               <h3>{category}</h3>
               <div className="palette-grid">
                 {items.map((def) => {
+                  const unlocked = isComponentUnlocked(activeMode, def.type, isAuthenticated);
                   const vb =
                     def.type === "ground"
                       ? "-34 -26 68 44"
@@ -102,10 +175,38 @@ export function PalettePanel({
                     <button
                       key={def.type}
                       type="button"
-                      className="palette-item"
+                      className={`palette-item${unlocked ? "" : " is-locked"}`}
                       data-add-type={def.type}
-                      onClick={() => onAddComponent(def.type)}
+                      draggable={unlocked}
+                      title={
+                        unlocked
+                          ? `Tambah ${def.name}`
+                          : `${def.name} — Masuk akun untuk membuka komponen ini`
+                      }
+                      onDragStart={(e) => {
+                        if (!unlocked) {
+                          e.preventDefault();
+                          return;
+                        }
+                        e.dataTransfer.setData(
+                          "application/x-elecircuits-comp",
+                          JSON.stringify({ kind: "builtin", type: def.type })
+                        );
+                        e.dataTransfer.effectAllowed = "copy";
+                      }}
+                      onClick={() => {
+                        if (unlocked) onAddComponent(def.type);
+                        else onRequestUnlock(def.name);
+                      }}
                     >
+                      {!unlocked ? (
+                        <span className="palette-lock-badge" aria-hidden="true">
+                          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
+                            <rect x="4" y="11" width="16" height="10" rx="2" />
+                            <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+                          </svg>
+                        </span>
+                      ) : null}
                       <svg viewBox={vb} aria-hidden="true">
                         <SymbolGraphic mode={activeMode} type={def.type} props={def.defaults} />
                       </svg>
@@ -118,19 +219,33 @@ export function PalettePanel({
           ))}
 
           <section className="palette-group">
-            <h3>Custom IC Saya ({customICs.length})</h3>
-            {customICs.length === 0 ? (
+            <h3>
+              Custom IC Saya ({filteredCustomICs.length})
+            </h3>
+            {!isAuthenticated ? (
+              <p className="palette-hint">
+                Masuk akun untuk membungkus &amp; menyinkronkan Custom IC di cloud.
+              </p>
+            ) : filteredCustomICs.length === 0 ? (
               <p className="palette-hint">
                 Seleksi ≥2 komponen (Shift+Seret), lalu klik &quot;Bungkus Jadi Custom IC&quot; di panel kanan.
               </p>
             ) : (
               <div className="palette-grid">
-                {customICs.map((ic) => (
+                {filteredCustomICs.map((ic) => (
                   <div key={ic.id} className="custom-ic-item">
                     <button
                       type="button"
                       className="palette-item"
                       style={{ width: "100%" }}
+                      draggable
+                      onDragStart={(e) => {
+                        e.dataTransfer.setData(
+                          "application/x-elecircuits-comp",
+                          JSON.stringify({ kind: "subcircuit", id: ic.id })
+                        );
+                        e.dataTransfer.effectAllowed = "copy";
+                      }}
                       onClick={() => onAddCustomIC(ic)}
                     >
                       <svg viewBox="-64 -48 128 96" aria-hidden="true">

@@ -3,6 +3,7 @@ import { onAuthStateChanged, type User } from "firebase/auth";
 import { auth } from "../lib/firebase";
 import {
   getDisplayName,
+  resetPassword,
   signInWithEmail,
   signInWithGoogle,
   signOutUser,
@@ -21,6 +22,7 @@ interface AuthContextValue {
     password: string;
   }) => Promise<User>;
   signInWithGoogle: () => Promise<User>;
+  resetPassword: (email: string) => Promise<void>;
   signOut: () => Promise<void>;
 }
 
@@ -49,6 +51,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         signInWithEmail,
         signUpWithEmail,
         signInWithGoogle,
+        resetPassword,
         signOut: signOutUser,
       }}
     >

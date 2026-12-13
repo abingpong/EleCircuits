@@ -1,6 +1,7 @@
 import {
   GoogleAuthProvider,
   createUserWithEmailAndPassword,
+  sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
@@ -19,7 +20,15 @@ import {
   setDoc,
 } from "firebase/firestore";
 import { auth, db } from "./firebase";
-import type { CircuitComponent, CircuitMode, SavedCircuit, Wire } from "../types/circuit";
+import type {
+  CircuitComponent,
+  CircuitMode,
+  PinDef,
+  SavedCircuit,
+  SubcircuitDef,
+  SubcircuitPinMap,
+  Wire,
+} from "../types/circuit";
 
 const AUTH_ERROR_MAP: Record<string, string> = {
   "auth/invalid-email": "Format email tidak valid.",
@@ -98,6 +107,10 @@ export async function signInWithGoogle(): Promise<User> {
   return cred.user;
 }
 
+export async function resetPassword(email: string): Promise<void> {
+  await sendPasswordResetEmail(auth, email.trim());
+}
+
 export async function signOutUser(): Promise<void> {
   await signOut(auth);
 }
@@ -158,4 +171,55 @@ export async function saveCircuit(
 
 export async function deleteCircuit(uid: string, id: string): Promise<void> {
   await deleteDoc(doc(db, "users", uid, "circuits", id));
+}
+
+export async function listCustomICsFromCloud(uid: string): Promise<SubcircuitDef[]> {
+  const q = query(
+    collection(db, "users", uid, "customICs"),
+    orderBy("updatedAt", "desc"),
+    limit(24)
+  );
+  const snap = await getDocs(q);
+  const out: SubcircuitDef[] = [];
+  for (const d of snap.docs) {
+    const data = d.data();
+    if (
+      typeof data.id === "string" &&
+      typeof data.name === "string" &&
+      (data.mode === "electronic" || data.mode === "logic") &&
+      Array.isArray(data.pins) &&
+      Array.isArray(data.pinMap) &&
+      Array.isArray(data.components) &&
+      Array.isArray(data.wires)
+    ) {
+      out.push({
+        id: data.id,
+        name: data.name,
+        mode: data.mode,
+        pins: data.pins as PinDef[],
+        pinMap: data.pinMap as SubcircuitPinMap[],
+        components: data.components as CircuitComponent[],
+        wires: data.wires as Wire[],
+      });
+    }
+  }
+  return out;
+}
+
+export async function saveCustomICToCloud(user: User, def: SubcircuitDef): Promise<void> {
+  const docId = def.id.slice(0, 80);
+  await setDoc(doc(db, "users", user.uid, "customICs", docId), {
+    id: docId,
+    name: def.name.slice(0, 60),
+    mode: def.mode === "logic" ? "logic" : "electronic",
+    pins: def.pins.slice(0, 32),
+    pinMap: def.pinMap.slice(0, 32),
+    components: def.components.slice(0, 60),
+    wires: def.wires.slice(0, 160),
+    updatedAt: serverTimestamp(),
+  });
+}
+
+export async function deleteCustomICFromCloud(uid: string, id: string): Promise<void> {
+  await deleteDoc(doc(db, "users", uid, "customICs", id.slice(0, 80)));
 }

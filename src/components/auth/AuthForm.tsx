@@ -9,13 +9,14 @@ interface AuthFormProps {
 }
 
 export function AuthForm({ idPrefix, onSuccess, emailInputRef }: AuthFormProps) {
-  const { signInWithEmail, signUpWithEmail, signInWithGoogle } = useAuth();
-  const [mode, setMode] = useState<"signin" | "signup">("signin");
+  const { signInWithEmail, signUpWithEmail, signInWithGoogle, resetPassword } = useAuth();
+  const [mode, setMode] = useState<"signin" | "signup" | "reset">("signin");
   const [name, setName] = useState("");
   const [nim, setNim] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
 
   const nameRef = useRef<HTMLInputElement | null>(null);
@@ -23,14 +24,17 @@ export function AuthForm({ idPrefix, onSuccess, emailInputRef }: AuthFormProps) 
   const passRef = useRef<HTMLInputElement | null>(null);
 
   const isSignup = mode === "signup";
+  const isReset = mode === "reset";
 
-  function switchMode(next: "signin" | "signup") {
+  function switchMode(next: "signin" | "signup" | "reset") {
     setMode(next);
     setError("");
+    setNotice("");
   }
 
   async function handleGoogle() {
     setError("");
+    setNotice("");
     setBusy(true);
     try {
       await signInWithGoogle();
@@ -45,9 +49,30 @@ export function AuthForm({ idPrefix, onSuccess, emailInputRef }: AuthFormProps) 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     setError("");
+    setNotice("");
     const cleanEmail = email.trim();
     const cleanName = name.trim();
     const cleanNim = nim.trim();
+
+    if (isReset) {
+      if (!cleanEmail) {
+        setError("Masukkan alamat email akun yang ingin direset.");
+        (emailInputRef?.current || internalEmailRef.current)?.focus();
+        return;
+      }
+      setBusy(true);
+      try {
+        await resetPassword(cleanEmail);
+        setNotice(
+          "Tautan reset kata sandi telah dikirim ke email kamu. Periksa kotak masuk atau folder spam."
+        );
+      } catch (err) {
+        setError(translateAuthError(err));
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
 
     if (isSignup && !cleanName) {
       setError("Masukkan nama lengkap atau panggilan terlebih dahulu.");
@@ -87,59 +112,70 @@ export function AuthForm({ idPrefix, onSuccess, emailInputRef }: AuthFormProps) 
 
   return (
     <>
-      <button
-        className="btn btn-google"
-        type="button"
-        disabled={busy}
-        data-google-signin
-        onClick={handleGoogle}
-      >
-        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
-          <path
-            fill="#4285F4"
-            d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5a5.6 5.6 0 0 1-2.4 3.7v3h3.9c2.3-2.1 3.5-5.2 3.5-8.9z"
-          />
-          <path
-            fill="#34A853"
-            d="M12 24c3.2 0 6-1.1 8-3l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.1 0-5.8-2.1-6.8-5H1.2v3.1A12 12 0 0 0 12 24z"
-          />
-          <path
-            fill="#FBBC05"
-            d="M5.2 14.2A7.2 7.2 0 0 1 4.8 12c0-.8.1-1.5.4-2.2V6.7H1.2a12 12 0 0 0 0 10.6l4-3.1z"
-          />
-          <path
-            fill="#EA4335"
-            d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4C18 1.2 15.2 0 12 0A12 12 0 0 0 1.2 6.7l4 3.1c1-2.9 3.7-5 6.8-5z"
-          />
-        </svg>
-        <span>Lanjutkan dengan Google</span>
-      </button>
+      {!isReset ? (
+        <>
+          <button
+            className="btn btn-google"
+            type="button"
+            disabled={busy}
+            data-google-signin
+            onClick={handleGoogle}
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                fill="#4285F4"
+                d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5a5.6 5.6 0 0 1-2.4 3.7v3h3.9c2.3-2.1 3.5-5.2 3.5-8.9z"
+              />
+              <path
+                fill="#34A853"
+                d="M12 24c3.2 0 6-1.1 8-3l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.1 0-5.8-2.1-6.8-5H1.2v3.1A12 12 0 0 0 12 24z"
+              />
+              <path
+                fill="#FBBC05"
+                d="M5.2 14.2A7.2 7.2 0 0 1 4.8 12c0-.8.1-1.5.4-2.2V6.7H1.2a12 12 0 0 0 0 10.6l4-3.1z"
+              />
+              <path
+                fill="#EA4335"
+                d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4C18 1.2 15.2 0 12 0A12 12 0 0 0 1.2 6.7l4 3.1c1-2.9 3.7-5 6.8-5z"
+              />
+            </svg>
+            <span>Lanjutkan dengan Google</span>
+          </button>
 
-      <div className="auth-divider">
-        <span>atau pakai email</span>
-      </div>
+          <div className="auth-divider">
+            <span>atau pakai email</span>
+          </div>
 
-      <div className="auth-tabs" role="group" aria-label="Pilih mode autentikasi">
-        <button
-          type="button"
-          data-auth-tab="signin"
-          aria-pressed={!isSignup}
-          onClick={() => switchMode("signin")}
-        >
-          Masuk
-        </button>
-        <button
-          type="button"
-          data-auth-tab="signup"
-          aria-pressed={isSignup}
-          onClick={() => switchMode("signup")}
-        >
-          Daftar
-        </button>
-      </div>
+          <div className="auth-tabs" role="group" aria-label="Pilih mode autentikasi">
+            <button
+              type="button"
+              data-auth-tab="signin"
+              aria-pressed={!isSignup}
+              onClick={() => switchMode("signin")}
+            >
+              Masuk
+            </button>
+            <button
+              type="button"
+              data-auth-tab="signup"
+              aria-pressed={isSignup}
+              onClick={() => switchMode("signup")}
+            >
+              Daftar
+            </button>
+          </div>
+        </>
+      ) : (
+        <div className="auth-reset-head">
+          <h3>Reset Kata Sandi</h3>
+          <p className="modal-note">
+            Masukkan email yang terdaftar untuk menerima tautan pengaturan ulang kata sandi.
+          </p>
+        </div>
+      )}
 
       <form data-auth-form className="modal-body" style={{ padding: 0 }} onSubmit={handleSubmit} noValidate>
-        <div className="field" hidden={!isSignup}>
+        <div className="field" hidden={!isSignup || isReset}>
           <label htmlFor={`${idPrefix}-name`}>Nama atau Panggilan</label>
           <input
             ref={nameRef}
@@ -154,7 +190,7 @@ export function AuthForm({ idPrefix, onSuccess, emailInputRef }: AuthFormProps) 
             onChange={(e) => setName(e.target.value)}
           />
         </div>
-        <div className="field" hidden={!isSignup}>
+        <div className="field" hidden={!isSignup || isReset}>
           <label htmlFor={`${idPrefix}-nim`}>NIM / Kelas (opsional)</label>
           <input
             id={`${idPrefix}-nim`}
@@ -184,7 +220,7 @@ export function AuthForm({ idPrefix, onSuccess, emailInputRef }: AuthFormProps) 
             onChange={(e) => setEmail(e.target.value)}
           />
         </div>
-        <div className="field">
+        <div className="field" hidden={isReset}>
           <label htmlFor={`${idPrefix}-password`}>Kata Sandi</label>
           <input
             ref={passRef}
@@ -194,23 +230,49 @@ export function AuthForm({ idPrefix, onSuccess, emailInputRef }: AuthFormProps) 
             type="password"
             autoComplete={isSignup ? "new-password" : "current-password"}
             placeholder="Minimal 6 karakter"
-            required
+            required={!isReset}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
           />
+          {!isSignup && !isReset ? (
+            <div className="auth-forgot-row">
+              <button
+                type="button"
+                className="auth-link-btn"
+                onClick={() => switchMode("reset")}
+              >
+                Lupa kata sandi?
+              </button>
+            </div>
+          ) : null}
         </div>
         <p data-auth-error className="form-error" role="alert">
           {error}
         </p>
+        {notice ? (
+          <p className="form-success" role="status">
+            {notice}
+          </p>
+        ) : null}
         <div className="modal-actions">
+          {isReset ? (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={busy}
+              onClick={() => switchMode("signin")}
+            >
+              Kembali ke Masuk
+            </button>
+          ) : null}
           <button
             className="btn btn-primary"
             type="submit"
             disabled={busy}
             data-auth-submit
-            style={{ width: "100%" }}
+            style={isReset ? undefined : { width: "100%" }}
           >
-            {isSignup ? "Daftar & Masuk" : "Masuk"}
+            {isReset ? "Kirim Tautan Reset" : isSignup ? "Daftar & Masuk" : "Masuk"}
           </button>
         </div>
       </form>
